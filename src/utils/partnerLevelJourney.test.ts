@@ -62,6 +62,19 @@ describe('customer-facing partner-level goals', () => {
     expect(nextMonth.levels[1].remaining).toBe(8000);
   });
 
+  it('shows the exact additional purchase that will satisfy the level gate at month end', () => {
+    const journey = build([
+      invoice('expires', '2026-08-01', 6000),
+      invoice('counts', '2026-08-10', 4000),
+      invoice('current', '2026-09-05', 1000)
+    ]);
+    expect(journey.monthEnd).toBe('2026-09-30');
+    expect(journey.purchasesCountedAtMonthEnd).toBe(5000);
+    expect(journey.levels[1]).toMatchObject({ monthEndRemaining: 5000, monthEndProgress: 50, monthEndPurchaseMet: false });
+    expect(journey.levels[2].monthEndRemaining).toBe(25000);
+    expect(journey.levels[3].monthEndRemaining).toBe(45000);
+  });
+
   it('recalculates after invoice corrections, deletion and net purchase reversals', () => {
     expect(build([invoice('a', '2026-09-02', 10000)]).levels[1].remaining).toBe(0);
     expect(build([invoice('a', '2026-09-02', 6000)]).levels[1].remaining).toBe(4000);
@@ -142,7 +155,7 @@ describe('customer-facing partner-level goals', () => {
     const journey = buildPartnerLevelJourney(newCustomer, rows, [], DEFAULT_SETTINGS, score, '2026-09-14');
     expect(journey.levels[3].unlockDate).toBe('2026-10-31');
     const html = renderToStaticMarkup(createElement(PartnerLevelSteps, { level: journey.levels[3], journey }));
-    expect(html).toContain('Buy ₹45,500 more before this month ends.');
+    expect(html).toContain('Buy ₹45,500 more by 30-09-2026.');
     expect(html).toContain('Locked until 31-10-2026.');
     expect(html).toContain('Pay ₹4,500 by 20-09-2026.');
     expect(html).not.toContain('Purchase target completed.');

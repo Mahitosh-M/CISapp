@@ -18,6 +18,9 @@ export interface PartnerLevelTile {
   remaining: number;
   progress: number;
   purchaseMet: boolean;
+  monthEndRemaining: number;
+  monthEndProgress: number;
+  monthEndPurchaseMet: boolean;
   startingLevel: boolean;
   historyMessage?: string;
   paymentMessage?: string;
@@ -31,11 +34,13 @@ export interface PartnerLevelTile {
 
 export interface PartnerLevelJourney {
   monthName: string;
+  monthEnd: string;
   asOf: string;
   windowStart: string;
   currentName: string;
   thisMonthPurchases: number;
   earlierPurchases: number;
+  purchasesCountedAtMonthEnd: number;
   overdue: number;
   dueToday: number;
   dueNow: number;
@@ -58,10 +63,17 @@ export function buildPartnerLevelJourney(
 ): PartnerLevelJourney {
   const windowStart = addDaysToDateString(today, 1 - PARTNER_REVIEW_DAYS);
   const monthStart = `${today.slice(0, 7)}-01`;
+  const [year, month] = today.split('-').map(Number);
+  const monthEndDay = new Date(year, month, 0).getDate();
+  const monthEnd = `${today.slice(0, 7)}-${String(monthEndDay).padStart(2, '0')}`;
+  const monthEndWindowStart = addDaysToDateString(monthEnd, 1 - PARTNER_REVIEW_DAYS);
   const ownInvoices = invoices.filter((invoice) => invoice.customerId === customer.id && invoice.date <= today);
   const invoiceIds = new Set(ownInvoices.map((invoice) => invoice.id));
   const ownPayments = payments.filter((payment) => invoiceIds.has(payment.invoiceId) && payment.date <= today);
   const recent = getBusinessInvoices(ownInvoices).filter((invoice) => invoice.date >= windowStart);
+  const purchasesCountedAtMonthEnd = money(getBusinessInvoices(ownInvoices)
+    .filter((invoice) => invoice.date >= monthEndWindowStart)
+    .reduce((sum, invoice) => sum + invoice.totalSales, 0));
   // Signed totals preserve the existing qualification treatment of corrections.
   const thisMonthPurchases = money(recent.filter((invoice) => invoice.date >= monthStart).reduce((sum, invoice) => sum + invoice.totalSales, 0));
   const earlierPurchases = money(recent.filter((invoice) => invoice.date < monthStart).reduce((sum, invoice) => sum + invoice.totalSales, 0));
@@ -95,6 +107,11 @@ export function buildPartnerLevelJourney(
     // produce a negative target or pretend that a reversed purchase is progress.
     const monthlyTarget = startingLevel ? 0 : positive((customer.customerType==='medical'?getTierTargetSettings(tier,settings,'medical').monthlySalesTarget:PARTNER_PURCHASE_MINIMUMS[tier]) * (PARTNER_REVIEW_DAYS / 30) - earlierPurchases - Math.min(0, thisMonthPurchases));
     const remaining = startingLevel ? 0 : positive(monthlyTarget - Math.max(0, thisMonthPurchases));
+    const monthEndRequirement = PARTNER_PURCHASE_MINIMUMS[tier] * (PARTNER_REVIEW_DAYS / 30);
+    const monthEndRemaining = startingLevel ? 0 : positive(monthEndRequirement - purchasesCountedAtMonthEnd);
+    const monthEndProgress = startingLevel || monthEndRequirement <= 0
+      ? 100
+      : Math.min(100, Math.max(0, Math.floor(Math.max(0, purchasesCountedAtMonthEnd) / monthEndRequirement * 100)));
     const state = index === currentIndex ? 'current' : index < currentIndex ? 'included' : index === currentIndex + 1 ? 'next' : 'higher';
     let historyMessage: string | undefined;
     if (index > currentIndex && internal.isOnboarding) {
@@ -113,7 +130,11 @@ export function buildPartnerLevelJourney(
     return {
       tier, name: getTierDisplayName(tier), state, monthlyTarget, remaining,
       progress: monthlyTarget > 0 ? Math.min(100, Math.max(0, Math.floor(Math.max(0, thisMonthPurchases) / monthlyTarget * 100))) : 100,
-      purchaseMet: remaining === 0, startingLevel, historyMessage, unlockDate,
+      purchaseMet: remaining === 0,
+      monthEndRemaining,
+      monthEndProgress,
+      monthEndPurchaseMet: monthEndRemaining === 0,
+      startingLevel, historyMessage, unlockDate,
       upgradeReasons: remaining === 0 && index > currentIndex
         ? getPartnerUpgradeReasons(tier, customer, invoices, payments, settings, internal, new Date(`${today}T12:00:00`))
         : [],
@@ -128,7 +149,8 @@ export function buildPartnerLevelJourney(
   });
   return {
     monthName: new Date(`${monthStart}T12:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }),
-    asOf: today, windowStart, currentName: getTierDisplayName(internal.tier), thisMonthPurchases, earlierPurchases,
+    monthEnd, asOf: today, windowStart, currentName: getTierDisplayName(internal.tier), thisMonthPurchases, earlierPurchases,
+    purchasesCountedAtMonthEnd,
     overdue, dueToday, dueNow: positive(overdue + dueToday),
     futureDue: positive(future.reduce((sum, view) => sum + view.outstandingAmount, 0)),
     nextDueDate, nextDueAmount, undatedBalance, levels
