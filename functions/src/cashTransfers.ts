@@ -1,3 +1,4 @@
+import { reconcileStaffCash } from './staffCash';
 ﻿import { FieldValue, getFirestore, type Firestore, type DocumentData, type Transaction } from 'firebase-admin/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { roundCashBalance } from '../../src/utils/wholeRupees';
@@ -26,7 +27,7 @@ export async function executeCashTransfer(uid:string|undefined,input:unknown,db:
  if(typeof amount!=='number'||!Number.isSafeInteger(amount)||(action!=='delete'&&(amount<=0||amount>1e8)))fail('invalid-argument','Transfer must be a positive whole rupee amount.');
  if(action!=='delete'&&(typeof data.note!=='string'||data.note.length>160))fail('invalid-argument','Transfer note must be at most 160 characters.');
  const note=String(data.note??'').trim();
- return db.runTransaction(async tx=>{
+ const result = await db.runTransaction(async tx=>{
   const ref=db.doc('shopTransfers/'+id),deletedRef=db.doc('cashTransferOperations/'+id+'_deleted');
   const [profile,snapshot,deleted]=await Promise.all([tx.get(db.doc('users/'+uid)),tx.get(ref),tx.get(deletedRef)]);
   const actor=profile.data(),existing=snapshot.data(),previous=existing??deleted.data()?.transfer;
@@ -53,16 +54,20 @@ export async function executeCashTransfer(uid:string|undefined,input:unknown,db:
   if(delta>0&&senderBalance-delta<0)fail('failed-precondition','The sending shop does not have enough available amount.');
   const senderTotal=total(s,'totalTransferredOut',delta),receiverTotal=total(r,'totalTransferredIn',delta);
   const now=new Date().toISOString(),type=action==='create'?'transfer':action==='update'?'transfer_edit':'transfer_delete';
+  // A pending barrier prevents allocation of cash before custody reconciliation.
+  tx.set(db.doc(`staffCashPending/${from}_shopTransfers_${id}`),{shopId:from,source:'shopTransfers',sourceId:id,updatedAt:FieldValue.serverTimestamp()});
   // Finish every read above before writing balances and their matching rounding audits.
   tx.update(senderRef,{...balance(tx,db,uid,String(from),senderBalance,-delta,id),totalTransferredOut:senderTotal,lastCashOperationId:id,lastCashOperationType:type,updatedAt:now});
   tx.update(receiverRef,{...balance(tx,db,uid,String(to),receiverBalance,delta,id),totalTransferredIn:receiverTotal,lastCashOperationId:id,lastCashOperationType:type,updatedAt:now});
-  if(action==='create')tx.create(ref,{fromShopId:from,toShopId:to,amount,note,createdAt:FieldValue.serverTimestamp(),createdBy:uid});
+  if(action==='create')tx.create(ref,{fromShopId:from,toShopId:to,amount,note,createdAt:FieldValue.serverTimestamp(),createdBy:uid,...(actor.role==='Staff'?{cashStaffUid:uid}: {})});
   else if(action==='update')tx.update(ref,{amount,note,updatedAt:FieldValue.serverTimestamp(),updatedBy:uid});
   else tx.delete(ref);
   const audit=action==='delete'?deletedRef:db.collection('cashTransferOperations').doc();
-  tx.create(audit,{transferId:id,action,fromShopId:from,toShopId:to,previousAmount,amount:action==='delete'?0:amount,...(action==='delete'?{transfer:{fromShopId:from,toShopId:to,amount:previousAmount,note:existing!.note,createdBy:existing!.createdBy}}:{}),createdAt:FieldValue.serverTimestamp(),createdBy:uid});
+  tx.create(audit,{transferId:id,action,fromShopId:from,toShopId:to,previousAmount,amount:action==='delete'?0:amount,...(action==='delete'?{transfer:{fromShopId:from,toShopId:to,amount:previousAmount,note:existing!.note,createdBy:existing!.createdBy}}:{}),createdAt:FieldValue.serverTimestamp(),createdBy:uid,...(actor.role==='Staff'?{cashStaffUid:uid}: {})});
   return action==='delete'?{id,fromShopId:from,toShopId:to,amount:previousAmount,note:existing!.note,createdBy:existing!.createdBy,createdAt:null}:{id,previousAmount,amount,amountDifference:delta,fromShopId:from,toShopId:to};
  });
+ await reconcileStaffCash('shopTransfers',id,db);
+ return result;
 }
 export const manageCashTransfer=onCall({region:'asia-south1'},request=>executeCashTransfer(request.auth?.uid,request.data));
 
@@ -78,7 +83,7 @@ export async function executeCashExpense(uid:string|undefined,input:unknown,db:F
  if(!['purchases','emi','salary','fuel','electricity','rent','maintenance','transport','supplies','taxes','other'].includes(String(data.category)))fail('invalid-argument','Select a valid expense category.');
  if(typeof data.description!=='string'||!data.description.trim()||data.description.length>160)fail('invalid-argument','Enter expense details of at most 160 characters.');
  const id=data.id,shopId=String(data.shopId),amount=data.amount,description=data.description.trim(),category=String(data.category);
- return db.runTransaction(async tx=>{
+ const result = await db.runTransaction(async tx=>{
   const ref=db.doc('cashExpenses/'+id),summaryRef=db.doc('shopCash/'+shopId);
   const [profile,expense,summary]=await Promise.all([tx.get(db.doc('users/'+uid)),tx.get(ref),tx.get(summaryRef)]);
   const actor=profile.data();
@@ -92,9 +97,12 @@ export async function executeCashExpense(uid:string|undefined,input:unknown,db:F
   const s=summary.data();
   if(!s||!s.initializedAt||s.shopId!==shopId)fail('failed-precondition','The shop balance is not initialized.');
   const nextTotal=total(s,'totalExpenses',amount);
-  tx.create(ref,{shopId,amount,category,description,createdAt:FieldValue.serverTimestamp(),createdBy:uid});
+  tx.set(db.doc(`staffCashPending/${shopId}_cashExpenses_${id}`),{shopId,source:'cashExpenses',sourceId:id,updatedAt:FieldValue.serverTimestamp()});
+  tx.create(ref,{shopId,amount,category,description,createdAt:FieldValue.serverTimestamp(),createdBy:uid,...(actor.role==='Staff'?{cashStaffUid:uid}: {})});
   tx.update(summaryRef,{...balance(tx,db,uid,shopId,field(s,'availableBalance'),-amount,id),totalExpenses:nextTotal,lastCashOperationId:id,lastCashOperationType:'expense',updatedAt:new Date().toISOString()});
   return {id,shopId,amount};
  });
+ await reconcileStaffCash('cashExpenses',id,db);
+ return result;
 }
 export const createCashExpense=onCall({region:'asia-south1'},request=>executeCashExpense(request.auth?.uid,request.data));

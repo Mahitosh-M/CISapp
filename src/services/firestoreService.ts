@@ -22,13 +22,14 @@ import {
   query,
   QueryConstraint,
   runTransaction,
+  serverTimestamp,
   setDoc,
   updateDoc,
   where,
   writeBatch
 } from 'firebase/firestore';
 import type { Transaction } from 'firebase/firestore';
-import { db } from '../firebase';
+import { auth, db } from '../firebase';
 import type {
   Customer,
   CustomerFormData,
@@ -410,6 +411,8 @@ const omitInvoiceBranchFields = (invoice: InvoiceFormData) => {
 
 const omitPaymentBranchFields = (payment: PaymentFormData) => {
   const {
+    collectorUid: _collectorUid,
+    collectorRole: _collectorRole,
     shopId: _shopId,
     branchSystemVersion: _branchSystemVersion,
     affectsShopCash: _affectsShopCash,
@@ -474,6 +477,8 @@ const prepareNewPaymentPayload = (payment: PaymentFormData, auditUser?: AuditUse
         ...legacyFields,
         shopId,
         branchSystemVersion: BRANCH_SYSTEM_VERSION,
+        collectorUid: auth.currentUser?.uid || '',
+        collectorRole: auditUser?.role === 'Staff' ? 'Staff' : 'Admin',
         affectsShopCash: payment.affectsShopCash !== false
       }
     : legacyFields;
@@ -500,6 +505,7 @@ const prepareExistingPaymentPayload = (
 
   return {
     ...legacyFields,
+    ...(existingPayment.collectorUid ? { collectorUid: existingPayment.collectorUid, collectorRole: existingPayment.collectorRole } : {}),
     shopId,
     branchSystemVersion: BRANCH_SYSTEM_VERSION,
     affectsShopCash: payment.affectsShopCash ?? existingPayment.affectsShopCash ?? true
@@ -520,6 +526,7 @@ const combineShopCashAdjustments = (adjustments: ShopCashAdjustment[]) => {
 type ShopCashCrmOperation = {
   id: string;
   type: 'payment' | 'invoice_delete';
+  payments?: Pick<Payment, 'id' | 'shopId'>[];
 };
 
 const prepareShopCashAdjustments = async (
@@ -529,9 +536,21 @@ const prepareShopCashAdjustments = async (
     const ref=doc(db,SHOP_CASH,shopId), snapshot=await transaction.get(ref);
     return {shopId,amount,ref,balance:numberOrZero(snapshot.data()?.availableBalance)};
   }));
-  return () => plans.forEach(({shopId,amount,ref,balance})=>transaction.set(ref,{
-    shopId,...cashBalanceFields(transaction,shopId,balance,amount,operation.id),totalCollections:increment(amount),lastCashOperationId:operation.id,lastCashOperationType:operation.type,updatedAt:timestamp,
-  },{merge:true}));
+  return () => plans.forEach(({ shopId, amount, ref, balance }) => {
+    const ids = operation.payments
+      ? operation.payments.filter(payment => payment.shopId === shopId).map(payment => payment.id)
+      : [operation.id];
+    for (const paymentId of ids) {
+      transaction.set(doc(db, 'staffCashPending', `${shopId}_payments_${paymentId}`), {
+        shopId, source: 'payments', sourceId: paymentId, updatedAt: serverTimestamp()
+      });
+    }
+    transaction.set(ref, {
+      shopId, ...cashBalanceFields(transaction, shopId, balance, amount, operation.id),
+      totalCollections: increment(amount), lastCashOperationId: operation.id,
+      lastCashOperationType: operation.type, updatedAt: timestamp
+    }, { merge: true });
+  });
 };
 
 const buildOpeningBalanceInvoicePayload = (customerId: string, customer: CustomerFormData, amount: number, createdAt: string) => {
@@ -1749,7 +1768,7 @@ export const deleteInvoiceRecord = async (invoiceId: string, auditUser?: AuditUs
     );
     const timestamp = nowIso();
 
-    const commitCash = await prepareShopCashAdjustments(transaction, paymentsToDelete.flatMap((payment) => buildShopCashAdjustments(payment)), timestamp, { id: invoiceId, type: 'invoice_delete' });
+    const commitCash = await prepareShopCashAdjustments(transaction, paymentsToDelete.flatMap((payment) => buildShopCashAdjustments(payment)), timestamp, { id: invoiceId, type: 'invoice_delete', payments: paymentsToDelete });
 
     customerSnapshotsById.forEach((customerSnapshot, customerId) => {
       const amountToRestore = oldBalanceRestoreByCustomerId.get(customerId) ?? 0;

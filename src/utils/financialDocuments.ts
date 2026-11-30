@@ -221,6 +221,8 @@ export const mapPaymentDoc = (
       data.affectsShopCash === undefined
         ? undefined
         : data.affectsShopCash === true,
+    collectorUid: typeof data.collectorUid === 'string' ? data.collectorUid : undefined,
+    collectorRole: data.collectorRole === 'Staff' ? 'Staff' : data.collectorRole === 'Admin' ? 'Admin' : undefined,
     cashSyncedAmount:
       data.cashSyncedAmount === undefined
         ? undefined

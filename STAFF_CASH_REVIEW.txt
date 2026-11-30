@@ -1,0 +1,56 @@
+DEVELOPMENT REVIEW - separate Staff cash balances
+Branch: feature/staff-cash-balances (CISapp and Cashapp worktrees).
+No live deployment, GitHub push or merge is authorized for this feature.
+
+Accounting:
+- Existing documents are never rewritten or guessed into Staff ownership.
+- Admin explicitly enables the feature. The settings document server createTime is the cutover.
+- Source document server createTime determines whether it is a new transaction.
+- CISapp stores the collecting authenticated UID and trusted role on new receipts. Identity is immutable on edits.
+- New Staff outflows debit their own balance, including below zero. Admin outflows stay in unassigned cash.
+- Shop total stays in shopCash; unassigned = shop total minus the sum of all Staff accounts for that shop.
+- Admin allocations/returns change only custody, never the shop total.
+- Staff inter-shop transfers debit the original sending Staff; receiving cash is unassigned until allocated.
+- Dispatch collections and shop-funded/reimbursed diesel remain unassigned; they are not guessed onto the approving Staff.
+- Old transaction corrections stay unassigned. Corrections of new transactions reverse the original Staff owner.
+- Inactive/reassigned Staff accounts remain visible to Admin in the original shop, and Admin can recover positive cash.
+
+Reliability:
+- A server transaction reads the latest source and its last projection, then applies only the difference.
+- Duplicate and out-of-order trigger deliveries cannot double count. Deletions reverse the previous projection.
+- Immutable account entries preserve corrections/reversals. Recreated document IDs have separate server generations.
+- Cashapp outflow/transfer callables await reconciliation before returning success; Firestore triggers provide retry recovery.
+- CISapp collection posting is asynchronous after the receipt transaction. A saved collection may take a moment to appear in Cashapp.
+- Pending markers are committed atomically with source changes. Admin allocation is blocked until the server posts the latest custody and removes its marker in the same transaction; pending collections cannot be allocated twice.
+- Pending markers permit only source-coupled, validated create/update operations; only the server clears them. After activation, Staff expenses/transfers are created through verified server callables.
+- Client accounts are read-only. Staff reads only their account/entries in the assigned shop. Admin can read all accounts.
+- Existing CRM team access to shopCash/payments is retained for its atomic payment operations.
+
+Review preview:
+Cashapp http://127.0.0.1:5185/ (local Firebase emulators; demo data only).
+Admin: admin@cash.local   Staff: staff1@cash.local / staff2@cash.local
+All demo passwords: DevCash1122!
+Admin login uses the shield button beside Staff login.
+CISapp local emulator test server: http://127.0.0.1:5186/
+Emulators: Firestore 8196, Auth 9196, Functions 5006; demo-cis-staff-cash only.
+Local config: firebase.staff-cash.local.json. Environment files are untracked.
+
+Future release only after user approval:
+Backend functions, shared rules/indexes, CISapp and Cashapp frontends must be released together.
+Reload client apps before Admin enables Staff balances. Old open CISapp clients without collector metadata will be rejected for new cash receipts after activation.
+Do not activate settings in the live project during development review.
+
+Restart a fresh review environment from the CISapp worktree:
+1. npm.cmd --prefix functions run build
+2. npx.cmd -y firebase-tools@latest emulators:start --project demo-cis-staff-cash --only firestore,auth,functions --config firebase.staff-cash.local.json
+3. In another PowerShell window set FIRESTORE_EMULATOR_HOST to 127.0.0.1:8196 and FIREBASE_AUTH_EMULATOR_HOST to 127.0.0.1:9196, then run node tools/seed-staff-cash-preview.cjs
+4. Use the local environment options documented above; run Cashapp npm.cmd run dev -- --host 127.0.0.1 --port 5185 --strictPort.
+The seed command refuses existing balances and requires the exact local emulator addresses.
+
+Validation completed:
+- CISapp and Cashapp production builds and Functions TypeScript compilation passed.
+- 186 automated checks passed across the shared rules, payment mapping, Cashapp unit/integration tests and backend emulator tests.
+- Actual browser flows passed on a 390px mobile viewport: Staff negative balance uses red font weight 900, no horizontal overflow, separate Staff histories, Admin Staff names, allocate/return without changing shop total, Admin deletion reversing original Staff.
+- Actual CISapp createPayment, deletePaymentRecord and Staff updatePaymentRecord flows passed against local auth/rules/functions with Staff custody activated, including corrections while the Staff balance is negative.
+- Pending-entry tests prove an unposted receipt cannot be allocated as unassigned cash.
+- All financial fixtures were local demo Firebase projects; no live data changes or release operations.
