@@ -3470,14 +3470,6 @@ export const reviewBonusPcRequest = async (
   clearFirestoreSessionCache();
 };
 
-export const markBonusPcRequestSeen = async (requestId: string) => {
-  if (!requestId) return;
-  await updateDoc(doc(db, BONUS_PC_REQUESTS, requestId), {
-    customerSeenAt: nowIso()
-  });
-  clearFirestoreSessionCache(BONUS_PC_REQUESTS);
-};
-
 export const getRewardItems = async () => {
   return getCached(cacheKey(REWARD_ITEMS, { order: 'requiredPoints', limitCount: ACTIVE_REWARD_LIMIT }), async () => {
     const rewardsQuery = query(collection(db, REWARD_ITEMS), orderBy('requiredPoints', 'asc'), firestoreLimit(ACTIVE_REWARD_LIMIT));
