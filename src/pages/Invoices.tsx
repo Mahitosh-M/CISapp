@@ -905,7 +905,7 @@ const Invoices = () => {
           </label> : null}
           <TroikaaCoins customerType={selectedInvoiceCustomer?.customerType} input={{customerId:formData.customerId,...(editingInvoiceId?{invoiceId:editingInvoiceId}:{}),salesAmount:formData.salesAmount,costAmount:formData.costAmount,transportAmount:formData.transportAmount,manualTroikaaCoins:formData.manualTroikaaCoins??0}} onChange={coins=>setFormData(current=>({...current,manualTroikaaCoins:coins}))}/>
 
-          {!editingOpeningBalance && sameDayPaymentAmount > 0 && sameDayPaymentShopId ? <label style={{ ...labelStyle, display: 'flex', alignItems: 'center', gap: 8, alignSelf: 'end', minHeight: 42 }}>
+          {isAdmin && !editingOpeningBalance && sameDayPaymentAmount > 0 && sameDayPaymentShopId ? <label style={{ ...labelStyle, display: 'flex', alignItems: 'center', gap: 8, alignSelf: 'end', minHeight: 42 }}>
             <input
               type="checkbox"
               checked={sameDayPaymentAlreadyAccounted}

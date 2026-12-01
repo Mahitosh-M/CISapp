@@ -10,6 +10,7 @@ import {
   createPayment,
   deletePaymentRecord,
   getInvoicesByCustomerId,
+  getInvoicesByIds,
   getPaymentsByInvoiceIds,
   getPaymentsByCustomerId,
   getPaymentsBySplitPaymentGroupIds,
@@ -24,7 +25,7 @@ import { getTodayDateString } from '../utils/dateUtils';
 import { formatMoney, formatShortDate } from '../utils/formatters';
 import { formatPc } from '../utils/loyalty';
 import { latestEntriesNotice, latestFiveScrollStyle } from '../utils/listDisplay';
-import { getInvoiceDisplayNumber, sortInvoicesForPaymentAllocation } from '../utils/openingBalance';
+import { isOpeningBalanceInvoice, sortInvoicesForPaymentAllocation } from '../utils/openingBalance';
 import { allocateReceiptOldestFirst } from '../utils/paymentAllocation';
 import { getAmountAppliedToInvoice, getInvoicePaymentEffect, getPendingAmount } from '../utils/paymentUtils';
 import { summarizePaymentSaveResults } from '../utils/paymentSaveResult';
@@ -34,10 +35,8 @@ const LIST_PAGE_SIZE = 1;
 const CUSTOMER_LIST_PAGE_SIZE = 3;
 const LOAD_MORE_PAGE_SIZE = 5;
 
-const getCompactInvoiceNumber = (invoiceNumber: string) => {
-  const match = invoiceNumber.match(/(\d+)(?!.*\d)/);
-  return match ? match[1].padStart(3, '0') : invoiceNumber;
-};
+const getPaymentInvoiceLabel = (invoice: Invoice) =>
+  isOpeningBalanceInvoice(invoice) ? 'Opening Balance' : formatShortDate(invoice.date);
 
 const emptyPaymentForm: PaymentFormData = {
   customerId: '',
@@ -64,6 +63,7 @@ const Payments = () => {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [storedInvoices, setInvoices] = useState<Invoice[]>([]);
   const invoices = useMemo(() => withCurrentCustomerNames(storedInvoices, customers), [storedInvoices, customers]);
+  const [historyInvoices, setHistoryInvoices] = useState<Invoice[]>([]);
   const [storedPayments, setPayments] = useState<Payment[]>([]);
   const payments = useMemo(() => withCurrentCustomerNames(storedPayments, customers), [storedPayments, customers]);
   const [customerPayments, setCustomerPayments] = useState<Payment[]>([]);
@@ -132,6 +132,8 @@ const Payments = () => {
         [...initialPaymentRows, ...remainingSplitRows].map((payment) => [payment.id, payment])
       ).values()];
 
+      const linkedInvoices = await getInvoicesByIds(paymentRows.map((payment) => payment.invoiceId));
+      setHistoryInvoices(linkedInvoices);
       setCustomers(customerRows);
       setPayments(paymentRows);
       setPaymentPageIsFull(initialPaymentRows.length >= paymentLimit);
@@ -409,7 +411,7 @@ const Payments = () => {
           Math.max(0, selectedInvoiceOutstanding - formData.cashDiscount)
         );
         saveResults.push(await updatePaymentRecord(editingPaymentId, { ...formData, amountAppliedToInvoice }, auditUser));
-        successMessage = `Payment updated. ${formatMoney(formData.amount)} received; ${formatMoney(amountAppliedToInvoice)} applied to ${formData.invoiceNumber}.`;
+        successMessage = `Payment updated. ${formatMoney(formData.amount)} received; ${formatMoney(amountAppliedToInvoice)} applied to ${selectedInvoice ? getPaymentInvoiceLabel(selectedInvoice) : 'invoice'}.`;
       } else {
         const payableAllocations = allocationPreview.filter((allocation) => allocation.appliedTotal > 0);
         const splitPaymentGroupId = payableAllocations.length > 1 ? createSplitPaymentGroupId() : '';
@@ -686,7 +688,7 @@ const Payments = () => {
                         onChange={() => toggleSelectedInvoice(invoice.id)}
                       />
                       <span style={{ minWidth: 0 }}>
-                        <span style={{ display: 'block', color: '#000000', fontWeight: 900 }}>{getInvoiceDisplayNumber(invoice)}</span>
+                        <span style={{ display: 'block', color: '#000000', fontWeight: 900 }}>{getPaymentInvoiceLabel(invoice)}</span>
                         <span style={{ display: 'block', color: '#7F1D1D', fontSize: 12, fontWeight: 800 }}>Pending {formatMoney(invoice.pendingAmount)}</span>
                       </span>
                     </label>
@@ -697,7 +699,7 @@ const Payments = () => {
                 <div style={{ marginTop: 10, color: '#FFFFFF', fontSize: 12, fontWeight: 800 }}>
                   {allocationPreview.map((allocation) => (
                     <span key={allocation.invoice.id} style={{ display: 'inline-block', marginRight: 12, marginTop: 4 }}>
-                      {getInvoiceDisplayNumber(allocation.invoice)}: {formatMoney(allocation.appliedTotal)}
+                      {getPaymentInvoiceLabel(allocation.invoice)}: {formatMoney(allocation.appliedTotal)}
                     </span>
                   ))}
                 </div>
@@ -782,7 +784,7 @@ const Payments = () => {
               <tr>
                 <th style={headerCellStyle}>Date</th>
                 <th style={headerCellStyle}>Customer</th>
-                <th style={headerCellStyle}>Invoices</th>
+                <th style={headerCellStyle}>Invoice dates</th>
                 <th style={headerCellStyle}>Amount</th>
                 <th style={headerCellStyle}>Cash Discount</th>
                 <th style={headerCellStyle}>Notes</th>
@@ -799,14 +801,14 @@ const Payments = () => {
                   const paymentParts = paymentGroup.payments;
                   const payment = paymentParts[0];
                   const paymentInvoiceRows = paymentParts.map((part) => {
-                    const linkedInvoice = invoices.find((invoice) => invoice.id === part.invoiceId);
+                    const linkedInvoice = [...invoices, ...historyInvoices].find((invoice) => invoice.id === part.invoiceId);
                     return {
                       payment: part,
-                      label: linkedInvoice ? getInvoiceDisplayNumber(linkedInvoice) : part.invoiceNumber || 'Advance'
+                      label: linkedInvoice ? getPaymentInvoiceLabel(linkedInvoice) : part.invoiceId ? 'Invoice date unavailable' : 'Advance'
                     };
                   });
                   const invoiceLabels = [...new Set(paymentInvoiceRows.map((row) => row.label))];
-                  const additionalInvoiceNumbers = [...new Set(invoiceLabels.slice(1).map(getCompactInvoiceNumber))].join(', ');
+                  const additionalInvoiceDates = [...new Set(invoiceLabels.slice(1))].join(', ');
                   const totalAmount = paymentParts.reduce((total, part) => total + Math.max(0, part.amount || 0), 0);
                   const totalAdvanceApplied = paymentParts.reduce((total, part) => total + Math.max(0, part.advanceAppliedAmount || 0), 0);
                   const totalAdvanceCreated = paymentParts.reduce((total, part) => total + Math.max(0, part.advanceCreatedAmount || 0), 0);
@@ -825,9 +827,9 @@ const Payments = () => {
                     <td style={cellStyle}>{payment.customerName}</td>
                     <td style={cellStyle}>
                       <div style={{ fontWeight: 900 }}>{invoiceLabels[0]}</div>
-                      {additionalInvoiceNumbers ? (
+                      {additionalInvoiceDates ? (
                         <div style={{ color: '#D7DEEA', fontWeight: 700, marginTop: 7, whiteSpace: 'nowrap' }}>
-                          {additionalInvoiceNumbers}
+                          {additionalInvoiceDates}
                         </div>
                       ) : null}
                     </td>

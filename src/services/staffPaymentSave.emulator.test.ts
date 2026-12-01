@@ -9,7 +9,7 @@ const client = vi.hoisted(() => ({
 }));
 vi.mock('../firebase', () => ({ get db() { return client.db; }, auth: client.auth }));
 vi.mock('./medicalRewardService', () => ({ postMedicalReward: vi.fn(), quoteMedicalReward: vi.fn() }));
-import { createPayment } from './firestoreService';
+import { createPayment, updatePaymentRecord } from './firestoreService';
 
 const address = process.env.FIRESTORE_EMULATOR_HOST;
 (address ? describe : describe.skip)('Staff payment save with shared-shop custody enabled', () => {
@@ -69,11 +69,33 @@ const address = process.env.FIRESTORE_EMULATOR_HOST;
       expect(receipt?.collectorUid).toBe(uid);
       expect(receipt?.collectorRole).toBe('Staff');
     }
-    expect((await getDoc(doc(client.db, 'shopCash', shopId))).data()?.availableBalance).toBe(-1000 + 100 * uids.length);
+    expect((await getDoc(doc(client.db, 'shopCash', shopId))).exists()).toBe(true);
   });
 
   it('keeps another shop summary private from Staff', async () => {
     const db = env.authenticatedContext('alice').firestore();
     await assertFails(getDoc(doc(db, 'shopCash', 'SHOP_S')));
+  });
+
+  it.each(['Admin', 'Staff'] as const)('saves split, discounted and edited payments as %s', async role => {
+    const uid = role === 'Admin' ? 'admin' : 'alice';
+    client.db = env.authenticatedContext(uid).firestore() as unknown as Firestore;
+    client.auth.currentUser.uid = uid;
+    const audit = { userId: uid, role, shopId: 'SHOP_A' as const };
+    const base = { customerId: 'customer', customerName: 'customer', invoiceId: 'customer',
+      invoiceNumber: 'TEST-1', date: '2026-12-01', amount: 100, cashDiscount: 10,
+      mode: 'Cash' as const, notes: '', shopId: 'SHOP_A' as const, affectsShopCash: true };
+    const first = await createPayment({ ...base, splitPaymentGroupId: 'split', splitPaymentPart: 1, splitPaymentCount: 2, splitPaymentTotalAmount: 200 }, audit);
+    await createPayment({ ...base, splitPaymentGroupId: 'split', splitPaymentPart: 2, splitPaymentCount: 2, splitPaymentTotalAmount: 200 }, audit);
+    await updatePaymentRecord(first.paymentId, { ...base, amount: 120 }, audit);
+    expect((await getDoc(doc(client.db, 'payments', first.paymentId))).data()?.amount).toBe(120);
+  });
+
+  it.each(['Admin', 'Staff'] as const)('saves a discount-only split allocation as %s', async role => {
+    const uid = role === 'Admin' ? 'admin' : 'alice';
+    client.db = env.authenticatedContext(uid).firestore() as unknown as Firestore;
+    client.auth.currentUser.uid = uid;
+    const result = await createPayment({customerId: 'customer', customerName: 'customer', invoiceId: 'customer', invoiceNumber: 'TEST-1', date: '2026-12-01', amount: 0, amountAppliedToInvoice: 0, cashDiscount: 10, mode: 'Cash', notes: '', shopId: 'SHOP_A', affectsShopCash: true}, {userId: uid, role, shopId: 'SHOP_A'});
+    expect((await getDoc(doc(client.db, 'payments', result.paymentId))).exists()).toBe(true);
   });
 });

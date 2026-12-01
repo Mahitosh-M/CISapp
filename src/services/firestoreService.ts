@@ -1347,6 +1347,17 @@ export const getInvoices = async (options?: DateRangeQueryOptions) => {
   });
 };
 
+// Read only invoices referenced by the visible payment history; reuse session cache.
+export const getInvoicesByIds = async (invoiceIds: string[]) => {
+  const rows = await Promise.all([...new Set(invoiceIds.filter(Boolean))].map((id) =>
+    getCached(cacheKey(INVOICES, { id }), async () => {
+      const snapshot = await getDoc(doc(db, INVOICES, id));
+      return snapshot.exists() ? mapInvoiceDoc(snapshot.id, snapshot.data()) : undefined;
+    })
+  ));
+  return rows.filter((invoice): invoice is Invoice => Boolean(invoice));
+};
+
 export const getInvoicesByShopId = async (shopId: ShopId) => {
   return getCached(cacheKey(INVOICES, { shopId }), async () => {
     const invoicesQuery = query(collection(db, INVOICES), where('shopId', '==', shopId));
