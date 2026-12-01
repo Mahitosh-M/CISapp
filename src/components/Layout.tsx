@@ -1,5 +1,3 @@
-import StaffOrderAlert from './StaffOrderAlert';
-import { StaffOrdersProvider } from '../contexts/StaffOrdersContext';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { ShoppingCart, BookOpen, BarChart3, BrainCircuit, CircleDollarSign, Coins, CreditCard, FileText, Gift, Landmark, Settings, ShieldCheck, Truck, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -267,5 +265,5 @@ const LayoutBody = () => {
   );
 };
 
-const Layout=()=>{const {userProfile}=useAuth();return <SharedCustomerModeProvider key={userProfile?.uid} userId={userProfile?.uid??''}><StaffOrdersProvider><StaffOrderAlert/><LayoutBody/></StaffOrdersProvider></SharedCustomerModeProvider>;};
+const Layout=()=>{const {userProfile}=useAuth();return <SharedCustomerModeProvider key={userProfile?.uid} userId={userProfile?.uid??''}><LayoutBody/></SharedCustomerModeProvider>;};
 export default Layout;

@@ -488,7 +488,7 @@ const Loyalty = () => {
       {activeSection === 'offers' ? <div style={cardStyle}>
         <div style={{ color: '#D4AF37', fontWeight: 900, marginBottom: 12 }}>{editingOfferId ? 'Edit Offer' : 'Create Offer'}</div>
         <div style={{ color: '#D7DEEA', marginBottom: 12 }}>
-          Active offers appear in the customer popup and Offers carousel. Inactive offers stay saved but are hidden from customers.
+          Active offers appear on the Offers page. Inactive offers stay saved but are hidden from customers.
         </div>
         {isAdmin ? (
           <form onSubmit={saveOffer}>

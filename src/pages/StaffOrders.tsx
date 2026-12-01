@@ -1,8 +1,8 @@
 import { ShoppingCart } from 'lucide-react';
 import SectionHeader from '../components/SectionHeader';
-import { useStaffOrders } from '../contexts/StaffOrdersContext';
+import { StaffOrdersProvider, useStaffOrders } from '../contexts/StaffOrdersContext';
 import { staffOrderUrl } from '../services/orderAppService';
-export default function StaffOrders() {
+function StaffOrdersContent() {
   const { orders, loading, error, refresh } = useStaffOrders();
   return <section style={{ color: '#fff' }}>
     <SectionHeader title="Orders" />
@@ -22,4 +22,7 @@ export default function StaffOrders() {
     </article>)}</div>
     {orders.length === 100 && <p>Showing up to 100 open orders.</p>}
   </section>;
+}
+export default function StaffOrders() {
+  return <StaffOrdersProvider><StaffOrdersContent /></StaffOrdersProvider>;
 }
