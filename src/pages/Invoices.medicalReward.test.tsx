@@ -18,7 +18,7 @@ vi.mock('../services/dispatchService',()=>({dispatchRequest:async()=>({routes:[]
 vi.mock('../services/medicalRewardService',()=>({quoteMedicalReward:async()=>({maximumAllowedCoins:160,levelRewardCoins:40,finalCombinedRewardCoins:100,valid:true,message:'',locked:false})}));
 import Invoices from '../pages/Invoices';
 import {SharedCustomerModeContext} from '../contexts/SharedCustomerModeContext';
-afterEach(cleanup);
+afterEach(()=>{cleanup();profile.role='Staff';});
 
 it('Medical selection and date changes prefill 15 days while normal Tier 4 stays same-day',async()=>{
  render(<MemoryRouter><Invoices/></MemoryRouter>);await within(screen.getByLabelText('Customer',{exact:true})).findByRole('option',{name:/medical test/});fireEvent.change(screen.getByLabelText('Invoice Date'),{target:{value:'2026-11-01'}});fireEvent.change(screen.getByLabelText('Customer',{exact:true}),{target:{value:'medical'}});expect(screen.getByLabelText('Due Date')).toHaveValue('2026-11-16');fireEvent.change(screen.getByLabelText('Invoice Date'),{target:{value:'2026-11-03'}});expect(screen.getByLabelText('Due Date')).toHaveValue('2026-11-18');fireEvent.change(screen.getByLabelText('Customer',{exact:true}),{target:{value:'customer'}});expect(screen.getByLabelText('Due Date')).toHaveValue('2026-11-03');
@@ -42,4 +42,15 @@ it('does not change TROIKAA coins when the mouse wheel scrolls',async()=>{
 it.each(['medical','customer'] as const)('limits invoice history and customer selectors to %s mode',async mode=>{
  render(<MemoryRouter><SharedCustomerModeContext.Provider value={{mode,enterMedical:()=>{},leaveMedical:()=>false}}><Invoices/></SharedCustomerModeContext.Provider></MemoryRouter>);
  await screen.findByText(mode==='medical'?'M-ONLY':'C-ONLY');expect(screen.queryByText(mode==='medical'?'C-ONLY':'M-ONLY')).not.toBeInTheDocument();const selector=screen.getByLabelText('Customer',{exact:true});expect(within(selector).getByRole('option',{name:new RegExp(mode+' test')})).toBeInTheDocument();expect(within(selector).queryByRole('option',{name:new RegExp((mode==='medical'?'customer':'medical')+' test')})).not.toBeInTheDocument();
+});
+
+it.each(['Staff','Admin'])('limits the same-day cash-accounted option for %s on mobile',async role=>{
+ profile.role=role;
+ render(<MemoryRouter><Invoices/></MemoryRouter>);
+ await within(screen.getByLabelText('Customer',{exact:true})).findByRole('option',{name:/customer test/});
+ fireEvent.change(screen.getByLabelText('Customer',{exact:true}),{target:{value:'customer'}});
+ if(role==='Admin')fireEvent.change(screen.getByLabelText('Shop'),{target:{value:'SHOP_A'}});
+ fireEvent.change(screen.getByLabelText('Payment Received'),{target:{value:'100'}});
+ if(role==='Admin')expect(screen.getByLabelText('Already accounted in shop cash')).toBeInTheDocument();
+ else expect(screen.queryByLabelText('Already accounted in shop cash')).not.toBeInTheDocument();
 });
