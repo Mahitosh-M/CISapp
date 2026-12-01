@@ -132,19 +132,30 @@ service cloud.firestore {
     }
 
     function validPaymentBranchUpdateForActor() {
-      return validBranchEnvelope(request.resource.data)
-        && (
-          (hasNoBranchFields(resource.data) && hasNoBranchFields(request.resource.data))
-          || (isBranchAware(resource.data)
-            && isBranchAware(request.resource.data)
-            && (
-              isAdmin()
-              || (hasAssignedShop()
-                ? resource.data.shopId == profile().shopId
-                  && request.resource.data.shopId == profile().shopId
-                : request.resource.data.shopId == resource.data.shopId)
-            ))
-        );
+      // The payment update rule already requires an active team profile.
+      // Read it once here rather than repeatedly evaluating role helpers.
+      let actor = profile();
+      let assigned = actor.role == 'Staff' && validShopId(actor.get('shopId', ''));
+      let before = resource.data;
+      let after = request.resource.data;
+      return validBranchEnvelope(after)
+        && ((hasNoBranchFields(before) && hasNoBranchFields(after))
+          || (isBranchAware(before) && isBranchAware(after)
+            && (actor.role in ['Admin', 'admin']
+              || (assigned
+                ? before.shopId == actor.shopId && after.shopId == actor.shopId
+                : after.shopId == before.shopId))));
+    }
+
+    // Staff cash custody is server-owned. Original collector is immutable.
+    function validPaymentCollectorCreate(data) {
+      return (!data.keys().hasAny(['collectorUid', 'collectorRole'])
+          && (!exists(/databases/$(database)/documents/staffCashSettings/current) || !isBranchAware(data) || data.get('affectsShopCash', false) == false))
+        || (data.collectorUid is string && data.collectorUid == request.auth.uid
+          && data.collectorRole == (isStaff() ? 'Staff' : 'Admin'));
+    }
+    function preservesPaymentCollector() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['collectorUid', 'collectorRole']);
     }
 
     function validPaymentCashFields(data) {
@@ -318,7 +329,8 @@ service cloud.firestore {
       let delta = paymentCashDelta(paymentId, shopId);
       let afterSummary = getAfter(path);
       return delta == 0
-        || (existsAfter(path)
+        || (freshStaffCashBarrier(shopId, 'payments', paymentId)
+          && existsAfter(path)
           && afterSummary.data.lastCashOperationId == paymentId
           && afterSummary.data.lastCashOperationType == 'payment'
           && (exists(path)
@@ -326,6 +338,21 @@ service cloud.firestore {
             : cashClose(cashUnroundedBalance(afterSummary.data), delta)&& afterSummary.data.totalCollections == delta));
     }
 
+    // Source and pending marker are committed together. Allocation is blocked
+    // until the server atomically posts custody and removes the marker.
+    function staffCashPendingPath(shopId, source, sourceId) {
+      return /databases/$(database)/documents/staffCashPending/$(shopId + '_' + source + '_' + sourceId);
+    }
+    function freshStaffCashBarrier(shopId, source, sourceId) {
+      let path = staffCashPendingPath(shopId, source, sourceId);
+      return !exists(/databases/$(database)/documents/staffCashSettings/current)
+        || getAfter(path).data.updatedAt == request.time;
+    }
+    function validPaymentStaffCashBarriers(paymentId) {
+      return !exists(/databases/$(database)/documents/staffCashSettings/current)
+        || ((paymentCashDelta(paymentId, 'SHOP_A') == 0 || freshStaffCashBarrier('SHOP_A', 'payments', paymentId))
+          && (paymentCashDelta(paymentId, 'SHOP_S') == 0 || freshStaffCashBarrier('SHOP_S', 'payments', paymentId)));
+    }
     function validPaymentCashMutation(paymentId) {
       return paymentSummaryDeltaMatches(paymentId, 'SHOP_A')
         && paymentSummaryDeltaMatches(paymentId, 'SHOP_S');
@@ -465,7 +492,9 @@ service cloud.firestore {
     function validExpenseAuditCreate(expenseId) {
       let summaryPath = cashSummaryPath(request.resource.data.shopId);
       let summaryAfter = getAfter(summaryPath);
-      return validCashExpense(request.resource.data, expenseId)
+      return (!exists(/databases/$(database)/documents/staffCashSettings/current) || isAdmin())
+        && freshStaffCashBarrier(request.resource.data.shopId, 'cashExpenses', expenseId)
+        && validCashExpense(request.resource.data, expenseId)
         && validCashActor(request.resource.data.shopId)
         && exists(summaryPath)
         && existsAfter(summaryPath)
@@ -509,7 +538,7 @@ service cloud.firestore {
         && expenseId.size() <= 160
         && data.keys().hasAll(['shopId', 'amount', 'description', 'createdAt', 'createdBy'])
         && data.keys().hasOnly([
-          'shopId', 'amount', 'category', 'description', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'source', 'dispatchFuelId', 'dispatchTripId', 'paymentSource', 'purchasedAt'
+          'shopId', 'amount', 'category', 'description', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'cashStaffUid', 'source', 'dispatchFuelId', 'dispatchTripId', 'paymentSource', 'purchasedAt'
         ])
         && validShopId(data.shopId)
         && data.amount is number
@@ -718,7 +747,8 @@ service cloud.firestore {
       let receiverPath = cashSummaryPath(request.resource.data.toShopId);
       let senderAfter = getAfter(senderPath);
       let receiverAfter = getAfter(receiverPath);
-      return validShopTransfer(request.resource.data, transferId)
+      return (!exists(/databases/$(database)/documents/staffCashSettings/current) || isAdmin())
+        && validShopTransfer(request.resource.data, transferId)
         && validCashActor(request.resource.data.fromShopId)
         && exists(senderPath)
         && exists(receiverPath)
@@ -2248,17 +2278,20 @@ service cloud.firestore {
       allow read: if isTeam() || ownsCustomerRecord(resource.data);
       allow create: if isTeam()
         && validPaymentPcPolicyVersionOnCreate()
+        && validPaymentCollectorCreate(request.resource.data)
         && validBranchCreateForActor(request.resource.data)
         && wholePaymentAmounts(request.resource.data)
         && validPaymentCashFields(request.resource.data)
         && validPaymentCashMutation(paymentId);
       allow update: if isTeam()
         && preservesPaymentPcPolicyVersion()
+        && preservesPaymentCollector()
         && validPaymentBranchUpdateForActor()
         && wholePaymentAmounts(request.resource.data)
         && validPaymentCashFields(request.resource.data)
         && validPaymentCashMutation(paymentId);
       allow delete: if isAdmin()
+        && validPaymentStaffCashBarriers(paymentId)
         && (validInvoiceDeletePaymentCashMutation() || validPaymentCashMutation(paymentId));
     }
 
@@ -2318,8 +2351,56 @@ service cloud.firestore {
       allow read: if isAdmin()
         || (hasAssignedShop() && resource.data.shopId == profile().shopId);
       allow create: if validExpenseAuditCreate(expenseId);
-      allow update: if validExpenseAuditUpdate(expenseId);
-      allow delete: if validExpenseAuditDelete(expenseId);
+      allow update: if freshStaffCashBarrier(resource.data.shopId, 'cashExpenses', expenseId) && validExpenseAuditUpdate(expenseId);
+      allow delete: if freshStaffCashBarrier(resource.data.shopId, 'cashExpenses', expenseId) && validExpenseAuditDelete(expenseId);
+    }
+
+    // Settings, account balances, projections, allocations and entries are written
+    // exclusively by verified callable functions / Firestore reconciliation triggers.
+    function validPendingCashSource(data, pendingId) {
+      let path = /databases/$(database)/documents/$(data.source)/$(data.sourceId);
+      let before = exists(path);
+      let after = existsAfter(path);
+      let old = before ? get(path).data : {};
+      let next = after ? getAfter(path).data : {};
+      return data.keys().hasOnly(['shopId', 'source', 'sourceId', 'updatedAt'])
+        && validShopId(data.shopId) && validCashActor(data.shopId)
+        && data.source in ['payments', 'cashExpenses', 'shopTransfers']
+        && data.sourceId is string && data.sourceId.size() > 0 && data.sourceId.size() <= 160
+        && pendingId == data.shopId + '_' + data.source + '_' + data.sourceId
+        && data.updatedAt is timestamp && data.updatedAt == request.time
+        && (before || after) && (!before || !after || old != next)
+        && (data.source == 'shopTransfers'
+          ? (old.get('fromShopId', '') == data.shopId || next.get('fromShopId', '') == data.shopId)
+          : (old.get('shopId', '') == data.shopId || next.get('shopId', '') == data.shopId));
+    }
+    match /staffCashPending/{pendingId} {
+      allow read: if isAdmin();
+      allow create, update: if isTeam() && validPendingCashSource(request.resource.data, pendingId);
+      allow delete: if false;
+    }
+    match /staffCashSettings/{settingId} {
+      allow read: if isTeam();
+      allow write: if false;
+    }
+    function ownsStaffCashAccount(accountId) {
+      return hasAssignedShop() && accountId == profile().shopId + '_' + request.auth.uid;
+    }
+    match /staffCashAccounts/{accountId} {
+      allow get: if isAdmin() || ownsStaffCashAccount(accountId);
+      allow list: if isAdmin();
+      allow write: if false;
+      match /entries/{entryId} {
+        allow read: if isAdmin() || ownsStaffCashAccount(accountId);
+        allow write: if false;
+      }
+    }
+    match /staffCashAllocations/{allocationId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /staffCashPostings/{postingId} {
+      allow read, write: if false;
     }
 
     match /cashExpenseCorrections/{correctionId} {
@@ -2334,9 +2415,9 @@ service cloud.firestore {
         && resource.data.fromShopId == profile().shopId;
       allow read: if hasAssignedShop()
         && resource.data.toShopId == profile().shopId;
-      allow create: if validTransferAuditCreate(transferId);
-      allow update: if validTransferAuditUpdate(transferId);
-      allow delete: if validTransferAuditDelete(transferId);
+      allow create: if freshStaffCashBarrier(request.resource.data.fromShopId, 'shopTransfers', transferId) && validTransferAuditCreate(transferId);
+      allow update: if freshStaffCashBarrier(resource.data.fromShopId, 'shopTransfers', transferId) && validTransferAuditUpdate(transferId);
+      allow delete: if freshStaffCashBarrier(resource.data.fromShopId, 'shopTransfers', transferId) && validTransferAuditDelete(transferId);
     }
 
     match /cashAdjustments/{adjustmentId} {

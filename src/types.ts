@@ -242,6 +242,8 @@ export interface Payment {
   branchSystemVersion?: number;
   affectsShopCash?: boolean;
   cashSyncedAmount?: number;
+  collectorUid?: string;
+  collectorRole?: 'Staff' | 'Admin';
 }
 
 export interface DueInvoiceDetail {
@@ -517,6 +519,8 @@ export interface PaymentFormData {
   branchSystemVersion?: number;
   affectsShopCash?: boolean;
   cashSyncedAmount?: number;
+  collectorUid?: string;
+  collectorRole?: 'Staff' | 'Admin';
 }
 
 export interface ScoreBreakdownItem {

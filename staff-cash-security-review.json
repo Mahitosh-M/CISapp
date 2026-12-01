@@ -1,0 +1,5 @@
+{
+  "score": 5,
+  "summary": "Development prototype audit of the new Staff custody rules: server-only writes, active trusted role checks, own assigned-shop account reads, immutable verified collector identity and Admin-only allocation calls. Existing CRM team financial access is retained. Emulator and callable tests cover reads, creates, updates, deletes, forged claims and concurrent operations; this score applies only to the new custody controls. Pending markers require a changed authorized source in the same atomic write; only server reconciliation clears them, and allocation refuses outstanding markers.",
+  "findings": []
+}

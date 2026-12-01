@@ -62,4 +62,8 @@ describe("shared financial document mapping", () => {
       advanceBalance: 0,
     });
   });
+  it("preserves the original collecting Staff identity through mapping and leaves legacy collectors unset", () => {
+    expect(mapPaymentDoc("new", { collectorUid: "alice", collectorRole: "Staff", amount: 500 })).toMatchObject({ collectorUid: "alice", collectorRole: "Staff" });
+    expect(mapPaymentDoc("old", { amount: 500 }).collectorUid).toBeUndefined();
+  });
 });
