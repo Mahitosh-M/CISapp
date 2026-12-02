@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Customer, Invoice, Payment } from '../types';
 import { DEFAULT_SETTINGS } from '../utils/settings';
+import { buildMonthlyExpenseSummary } from '../utils/cashExpenseSummary';
 
-const reads = vi.hoisted(() => ({ customers: vi.fn(), invoices: vi.fn(), payments: vi.fn(), count: vi.fn(), snapshots: vi.fn() }));
+const reads = vi.hoisted(() => ({ customers: vi.fn(), invoices: vi.fn(), payments: vi.fn(), count: vi.fn(), snapshots: vi.fn(), expenses: vi.fn() }));
+vi.mock('../services/monthlyCashExpenses', () => ({ getMonthlyCashExpenses: reads.expenses }));
 vi.mock('../services/firestoreService', () => ({
   getCustomers: reads.customers, getInvoices: reads.invoices, getPayments: reads.payments,
   getCustomerCount: reads.count, getBusinessMonthlySnapshots: reads.snapshots,
@@ -17,7 +19,7 @@ vi.mock('../utils/dateUtils', async importOriginal => ({
   getCurrentMonthRange: () => ({ fromDate: '2026-11-01', toDate: '2026-11-06' }),
   getTodayDateString: () => '2026-11-06'
 }));
-vi.mock('recharts', () => Object.fromEntries(['Bar','BarChart','CartesianGrid','Cell','Line','LineChart','Pie','PieChart','ResponsiveContainer','Tooltip','XAxis','YAxis'].map(name => [name, () => null])));
+vi.mock('recharts', () => Object.fromEntries(['Bar','BarChart','CartesianGrid','Cell','Legend','Line','LineChart','Pie','PieChart','ResponsiveContainer','Tooltip','XAxis','YAxis'].map(name => [name, () => null])));
 import Analytics from './Analytics';
 
 const customers = [
@@ -43,6 +45,11 @@ async function loaded() { await screen.findByRole('button', { name: 'Performance
 
 beforeEach(() => {
   vi.clearAllMocks();
+  reads.expenses.mockResolvedValue([buildMonthlyExpenseSummary('2026-11', [
+    { shopId: 'SHOP_A', amount: 50, category: 'salary', createdAt: '2026-11-02' },
+    { shopId: 'SHOP_A', amount: 20, category: 'emi', createdAt: '2026-11-02' },
+    { shopId: 'SHOP_A', amount: 1000, category: 'purchases', createdAt: '2026-11-02' }
+  ], '2026-11-06T10:00:00Z')]);
   reads.customers.mockResolvedValue(customers);
   reads.count.mockResolvedValue(customers.length);
   reads.snapshots.mockResolvedValue([{ id:'2026-11', month:'2026-11', totalSales:99999, totalProfit:9999, paymentsReceived:999, invoiceCount:99, needsBackfill:false }]);
@@ -85,6 +92,8 @@ describe('Admin Analytics customer type selection', () => {
     const table = await screen.findByRole('table');
     await waitFor(() => expect(within(table).getAllByRole('row')[1].textContent).toContain('Rs. 2,000'));
     expect(table.textContent).not.toContain('99,999');
+    expect(within(table).getAllByRole('row')[1].textContent).toContain('Rs. 130');
+    expect(reads.expenses).toHaveBeenCalledWith(['2026-11'], false);
     click('Collection Health');
     await waitFor(() => expect(metric('Total Due for Collection')).toContain('Rs. 2,800'));
     expect(metric('Due Actually Collected')).toContain('Rs. 400');

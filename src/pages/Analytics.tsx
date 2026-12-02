@@ -1,3 +1,4 @@
+import CashExpenseBreakeven from '../components/CashExpenseBreakeven';
 import {invoiceReceivableAmount} from '../utils/invoiceCharges';
 import SalesCollectionDonut from '../components/SalesCollectionDonut';
 import { useEffect, useMemo, useState } from 'react';
@@ -1126,88 +1127,7 @@ const Analytics = () => {
             </div>
             <div style={{overflowX:'auto'}}><table style={tableStyle}><thead><tr>{['Customer','Outstanding','Overdue','Days outstanding','Overdue days','Calculated profit','Capital cost','Credit impact %'].map(h=><th key={h} style={{...cellStyle,background:'var(--role-card-subtle)',textAlign:'left'}}>{h}</th>)}</tr></thead><tbody>{capitalImpact.rows.slice(0,20).map(r=>{const pct=r.profit>0?r.capitalCost/r.profit*100:undefined;return <tr key={r.customerId}><td style={cellStyle}><strong>{r.customerName}</strong></td><td style={cellStyle}>{formatMoney(r.outstanding)}</td><td style={cellStyle}>{formatMoney(r.overdue)}</td><td style={cellStyle}>{r.days}</td><td style={cellStyle}>{r.overdueDays}</td><td style={cellStyle}>{formatMoney(r.profit)}</td><td style={cellStyle}>{formatMoney(r.capitalCost)}</td><td style={cellStyle}>{pct===undefined?'N/A':formatPercent(pct)}</td></tr>})}{capitalImpact.rows.length===0?<tr><td style={cellStyle} colSpan={8}>No credit receivables for this period.</td></tr>:null}</tbody></table></div>
           </div> : null}
-          {activeSection === 'breakeven' ? <div style={{ ...cardStyle, marginBottom: 18 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
-              <div>
-                <div style={{ color: '#D4AF37', fontWeight: 900 }}>Breakeven Analysis</div>
-                <div style={{ color: '#D7DEEA', marginTop: 4 }}>
-                  Actual profit deducts the estimated cost of late credit payment from book profit.
-                </div>
-              </div>
-              <div style={{ color: analysis.actualProfit >= 0 ? '#1B7F3A' : '#B42318', fontWeight: 900 }}>
-                {analysis.fixedCost > 0 ? (analysis.actualProfit >= 0 ? 'Above breakeven after credit cost' : 'Below breakeven after credit cost') : 'Fixed cost not set'}
-              </div>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr 1fr' : 'repeat(4, minmax(140px, 1fr))', gap: 10, marginBottom: 14 }}>
-              <div style={{ background: 'var(--role-card-subtle)', border: '1px solid var(--role-card-border)', borderRadius: 10, padding: 12 }}>
-                <div style={{ color: '#D7DEEA', fontSize: 12, fontWeight: 800 }}>Gross Profit</div>
-                <div style={{ fontWeight: 900, marginTop: 4 }}>{formatMoney(analysis.profit)}</div>
-              </div>
-              <div style={{ background: 'var(--role-card-subtle)', border: '1px solid var(--role-card-border)', borderRadius: 10, padding: 12 }}>
-                <div style={{ color: '#D7DEEA', fontSize: 12, fontWeight: 800 }}>{needsCustomerTypes ? 'Book Profit After Shared Fixed Cost' : 'Book Profit After Fixed Cost'}</div>
-                <div style={{ fontWeight: 900, marginTop: 4, color: '#2563EB' }}>{formatMoney(analysis.netProfit)}</div>
-              </div>
-              <div style={{ background: 'var(--role-card-subtle)', border: '1px solid var(--role-card-border)', borderRadius: 10, padding: 12 }}>
-                <div style={{ color: '#D7DEEA', fontSize: 12, fontWeight: 800 }}>Late Credit Cost</div>
-                <div style={{ fontWeight: 900, marginTop: 4, color: '#EB5757' }}>{formatMoney(analysis.lateCreditCost)}</div>
-              </div>
-              <div style={{ background: 'var(--role-card-subtle)', border: '1px solid var(--role-card-border)', borderRadius: 10, padding: 12 }}>
-                <div style={{ color: '#D7DEEA', fontSize: 12, fontWeight: 800 }}>Actual Profit After Credit Cost</div>
-                <div style={{ fontWeight: 900, marginTop: 4, color: analysis.actualProfit >= 0 ? '#1B7F3A' : '#B42318' }}>{formatMoney(analysis.actualProfit)}</div>
-              </div>
-            </div>
-
-            <div style={{ height: 10, borderRadius: 999, background: '#E8EDF4', overflow: 'hidden', marginBottom: 16 }}>
-              <div
-                style={{
-                  width: `${analysis.breakEvenProgress}%`,
-                  height: '100%',
-                  background: analysis.actualProfit >= 0 ? '#1B7F3A' : '#D4AF37'
-                }}
-              />
-            </div>
-
-            <div style={{ color: '#D4AF37', fontWeight: 900, margin: '4px 0 10px' }}>Book Profit Split by Payment Timing</div>
-            <ResponsiveContainer style={chartSurfaceStyle} width="100%" height={isMobile ? 240 : 300}>
-              <BarChart data={monthlyBreakevenRows}><ChartGradients />
-                <CartesianGrid strokeDasharray="4 6" stroke="rgba(215,222,234,0.20)" vertical={false} />
-                <XAxis dataKey="monthLabel" axisLine={false} tickLine={false} tick={{ fill: '#D7DEEA', fontSize: 11 }} />
-                <YAxis tickFormatter={(value) => `${Math.round(Number(value) / 1000)}k`} axisLine={false} tickLine={false} tick={{ fill: '#D7DEEA', fontSize: 11 }} />
-                <Tooltip contentStyle={chartTooltipStyle} formatter={(value) => formatMoney(Number(value))} />
-                <Bar stackId="profit" dataKey="actualProfit" name="Actual profit from collected payment" radius={[8, 8, 0, 0]}>
-                  {monthlyBreakevenRows.map((row) => <Cell key={row.month} fill={row.actualProfit >= 0 ? '#27AE60' : '#B42318'} />)}
-                </Bar>
-                <Bar stackId="profit" dataKey="lateCreditCost" name="Profit lost to late credit payment" fill="url(#analytics-red)" radius={[8, 8, 0, 0]} />
-
-              </BarChart>
-            </ResponsiveContainer>
-
-            <div style={{ overflowX: 'auto', marginTop: 12 }}>
-              <table style={tableStyle}>
-                <thead>
-                  <tr>
-                    {['Month', 'Sales', 'Gross Profit', 'Book Profit', 'Late Credit Cost', 'Actual Profit', 'Status'].map((header) => (
-                      <th key={header} style={{ ...cellStyle, background: 'var(--role-card-subtle)', textAlign: 'left' }}>{header}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {monthlyBreakevenRows.map((row) => (
-                    <tr key={row.month}>
-                      <td style={cellStyle}><strong>{row.monthLabel}</strong></td>
-                      <td style={cellStyle}>{formatMoney(row.sales)}</td>
-                      <td style={cellStyle}>{formatMoney(row.grossProfit)}</td>
-                      <td style={{ ...cellStyle, color: '#2563EB', fontWeight: 900 }}>{formatMoney(row.bookProfit)}</td>
-                      <td style={{ ...cellStyle, color: '#EB5757', fontWeight: 900 }}>{formatMoney(row.lateCreditCost)}</td>
-                      <td style={{ ...cellStyle, color: row.actualProfit >= 0 ? '#1B7F3A' : '#B42318', fontWeight: 900 }}>{formatMoney(row.actualProfit)}</td>
-                      <td style={{ ...cellStyle, fontWeight: 900 }}>{row.status}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div> : null}
+          {activeSection === 'breakeven' ? <CashExpenseBreakeven months={monthlyBreakevenRows} from={activeFromDate} to={activeToDate} scope={analyticsScope} shared={needsCustomerTypes} /> : null}
 
           {activeSection === 'contribution' ? <div style={gridStyle}>
             {renderContributionPie('Sales Contribution', salesPieRows)}
