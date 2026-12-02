@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { initializeApp } from 'firebase-admin/app';
+import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { loadExpenseMonths, rebuildExpenseMonth, requireExpenseReportAdmin } from './monthlyCashExpenses';
+test('monthly reports reconcile edits, deletes, shop/month moves and retries without changing source cash', { skip: !process.env.FIRESTORE_EMULATOR_HOST }, async () => {
+  const db = getFirestore(initializeApp({ projectId: 'demo-monthly-expenses' }, 'monthly-expense-tests'));
+  for (const collection of ['cashExpenses', 'cashExpenseMonths', 'users']) await db.recursiveDelete(db.collection(collection));
+  await db.doc('users/admin').set({ role: 'Admin', active: true });
+  await db.doc('users/staff').set({ role: 'Staff', active: true });
+  await assert.rejects(requireExpenseReportAdmin(db));
+  await assert.rejects(requireExpenseReportAdmin(db, 'staff'));
+  await requireExpenseReportAdmin(db, 'admin');
+  const ref = db.doc('cashExpenses/one');
+  await ref.set({ shopId: 'SHOP_A', amount: 100, category: 'salary', createdAt: Timestamp.fromDate(new Date('2026-10-31T18:30:00Z')) });
+  await db.doc('cashExpenses/two').set({ shopId: 'SHOP_S', amount: 50, category: 'emi', createdAt: '2026-11-10T00:00:00+05:30' });
+  let m = await rebuildExpenseMonth(db, '2026-11');
+  assert.equal(m.byShop.SHOP_A.operating, 100); assert.equal(m.byShop.SHOP_S.emi, 50);
+  const before = (await ref.get()).data();
+  await rebuildExpenseMonth(db, '2026-11');
+  assert.deepEqual((await ref.get()).data(), before);
+  assert.equal((await loadExpenseMonths(db, ['2026-11'], false))[0].byShop.SHOP_A.total, 100);
+  await ref.update({ shopId: 'SHOP_S', amount: 200, category: 'emi', createdAt: Timestamp.fromDate(new Date('2026-12-01T05:00:00Z')) });
+  m = await rebuildExpenseMonth(db, '2026-11'); assert.equal(m.byShop.SHOP_A.total, 0);
+  m = await rebuildExpenseMonth(db, '2026-12'); assert.equal(m.byShop.SHOP_S.emi, 200);
+  await ref.delete(); m = await rebuildExpenseMonth(db, '2026-12'); assert.equal(m.byShop.SHOP_S.total, 0);
+  await db.doc('users/admin').update({ active: false }); await assert.rejects(requireExpenseReportAdmin(db, 'admin'));
+});
