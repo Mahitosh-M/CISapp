@@ -10,7 +10,7 @@ test('Collections copy preserves staff work, confirms payments, and reads CISapp
   const source = getFirestore(initializeApp({ projectId: 'demo-copy-source' }, 'copy-source-test'));
   const sales = getFirestore(initializeApp({ projectId: 'demo-copy-sales' }, 'copy-sales-test'));
   for (const c of ['customers', 'invoices', 'payments', 'settings', 'salesCollectionSummaries', 'collectionSummaryState']) await source.recursiveDelete(source.collection(c));
-  for (const c of ['callingCustomers', 'callingOrderFollowUps', 'callingSyncState', 'callingCheckRequests', 'followUps']) await sales.recursiveDelete(sales.collection(c));
+  for (const c of ['callingCustomers', 'callingOrderFollowUps', 'callingSyncState', 'followUps']) await sales.recursiveDelete(sales.collection(c));
   const now = new Date('2026-12-02T07:00:00Z');
   await source.doc('customers/a').set({ name: 'Ashoka customer', branchId: 'MASKI', tier: 'Tier 1', totalOutstandingAmount: 1000 });
   await source.doc('customers/b').set({ name: 'SMPA customer', branchId: 'SINDHANUR', tier: 'Tier 4', totalOutstandingAmount: 400 });
@@ -40,15 +40,14 @@ test('Collections copy preserves staff work, confirms payments, and reads CISapp
   assert.deepEqual((await source.doc('customers/a').get()).data(), original);
   const forbiddenSource = { runTransaction() { throw Error('CISapp must not be read'); } } as any;
   assert.deepEqual(await copyCollectionsToSales(forbiddenSource, sales, now), { skipped: true });
-  // Staff Check requests trigger a copy without depending on the noon slot.
-  await sales.doc('callingCheckRequests/staff').set({ requestedBy: 'staff', status: 'PENDING', requestedAt: Timestamp.fromMillis(1), processedAt: null });
+  // Payment updates the saved summary today, but Salesapp changes at noon tomorrow.
   await source.doc('customers/a').update({ totalOutstandingAmount: 0 });
   await refreshCollectionSummary(source, 'a');
-  await copyCollectionsToSales(summariesOnly, sales, now);
-  assert.equal((await sales.doc('callingCustomers/a').get()).exists, false);
-  assert.equal((await sales.doc('callingCheckRequests/staff').get()).data()?.status, 'COMPLETE');
+  assert.deepEqual(await copyCollectionsToSales(forbiddenSource, sales, now), { skipped: true });
+  assert.equal((await sales.doc('callingCustomers/a').get()).exists, true);
   assert.deepEqual(await copyCollectionsToSales(forbiddenSource, sales, new Date('2026-12-03T03:00:00Z')), { skipped: true });
   await copyCollectionsToSales(summariesOnly, sales, new Date('2026-12-03T06:30:00Z'));
+  assert.equal((await sales.doc('callingCustomers/a').get()).exists, false);
   assert.equal((await sales.doc('callingSyncState/current').get()).data()?.lastScheduledSlot, '2026-12-03T12');
   assert.equal(copiedCallRow(mapCustomerDoc('paid', { totalOutstandingAmount: 0 }), undefined, undefined, ''), null);
 });

@@ -22,8 +22,9 @@ export function copiedCallRow(customer: ReturnType<typeof mapCustomerDoc>, balan
   if (!Number.isFinite(totalPending) || !Number.isFinite(overdueAmount) || overdueAmount > totalPending) throw Error('Invalid Collections balance; previous balances retained.');
   if (totalPending <= 0) return null;
   return {
-    followUpStatus: 'CALL', promiseDate: '', promiseAmount: 0, nextCallDate: FIRST_CALL_DATE, promiseDueAt: null,
+    promiseDate: '', promiseAmount: 0, nextCallDate: FIRST_CALL_DATE, promiseDueAt: null,
     lastContactBy: '', lastContactName: '', lastContactAt: null, notes: '', revision: 0, ...current,
+    followUpStatus: current?.followUpStatus === 'PROMISED' ? 'PROMISED' : 'CALL',
     customerId: customer.id, name: text(customer.name || 'Unnamed customer', 180), phone: text(customer.mobile, 40), area: text(customer.area, 180), branchId: customer.branchId,
     totalPending, overdueAmount, lastPaymentDate: balance?.lastPaymentDate || null, lastPaymentSort: balance?.lastPaymentDate || FIRST_CALL_DATE,
     active: overdueAmount > 0, sourceAsOf: asOf,
@@ -32,12 +33,11 @@ export function copiedCallRow(customer: ReturnType<typeof mapCustomerDoc>, balan
 
 export async function copyCollectionsToSales(source: Firestore, sales: Firestore, now = new Date()) {
   const stateRef = sales.doc('callingSyncState/current'), runId = crypto.randomUUID();
-  const requests = await sales.collection('callingCheckRequests').where('status', '==', 'PENDING').limit(100).get();
   const day = indiaDate(now), noon = now.getTime() >= Date.parse(day + 'T12:00:00+05:30');
   const acquired = await sales.runTransaction(async tx => {
     const old = (await tx.get(stateRef)).data() || {};
     if (old.lockUntil?.toMillis() > now.getTime()) return false;
-    if (old.callingSchemaVersion === 4 && old.lastSuccessfulAt && !requests.size && (!noon || old.lastScheduledSlot >= day + 'T12')) return false;
+    if (!noon || old.lastScheduledSlot >= day + 'T12') return false;
     tx.set(stateRef, { ...old, status: 'RUNNING', runId, lockUntil: Timestamp.fromMillis(now.getTime() + 12 * 60000), lastAttempt: FieldValue.serverTimestamp(), error: '' });
     return true;
   });
@@ -67,26 +67,22 @@ export async function copyCollectionsToSales(source: Firestore, sales: Firestore
         if (name === 'callingCustomers') await d.ref.delete(); else await d.ref.update({ eligible: false, dismissed: true, sourceAsOf: data.asOf });
       }
     }
-    for (const r of requests.docs) await sales.runTransaction(async tx => {
-      const latest = await tx.get(r.ref);
-      if (latest.data()?.status === 'PENDING' && latest.data()?.requestedAt?.toMillis() <= Date.parse(data.asOf)) tx.update(r.ref, { status: 'COMPLETE', processedAt: FieldValue.serverTimestamp() });
-    });
     await sales.runTransaction(async tx => {
       const old = (await tx.get(stateRef)).data();
       if (old?.runId !== runId) throw Error('Collections copy lock changed');
-      tx.set(stateRef, { ...old, status: 'SUCCESS', runId: null, lockUntil: null, lastReadTime: data.asOf, lastSuccessfulAt: FieldValue.serverTimestamp(), fullCheckDay: day, lastScheduledSlot: noon ? day + 'T12' : old.lastScheduledSlot || '', sourceRecords: data.sourceRecords, customerCount: data.balances.size, callingSchemaVersion: 4, error: '' });
+      tx.set(stateRef, { ...old, status: 'SUCCESS', runId: null, lockUntil: null, lastReadTime: data.asOf, lastSuccessfulAt: FieldValue.serverTimestamp(), fullCheckDay: day, lastScheduledSlot: noon ? day + 'T12' : old.lastScheduledSlot || '', sourceRecords: data.sourceRecords, customerCount: data.balances.size, callingSchemaVersion: 5, error: '' });
     });
     return { customerCount: data.balances.size, sourceRecords: data.sourceRecords };
   } catch (e) {
     await sales.runTransaction(async tx => {
       const state = (await tx.get(stateRef)).data();
-      if (state?.runId === runId) tx.update(stateRef, { status: 'FAILED', runId: null, lockUntil: null, error: 'Collections copy failed. Retry Check.' });
+      if (state?.runId === runId) tx.update(stateRef, { status: 'FAILED', runId: null, lockUntil: null, error: 'Daily update failed.' });
     });
     throw e;
   }
 }
 
-// Other ticks inspect Salesapp only. CISapp reads occur at noon or after Check.
-export const copyCisCollectionsToSales = onSchedule({ schedule: '*/5 * * * *', timeZone: 'Asia/Kolkata', region: 'asia-south1', serviceAccount: 'cis-sales-copy@cisapp-236ab.iam.gserviceaccount.com', timeoutSeconds: 540, maxInstances: 1, retryCount: 0 }, async () => {
+// One daily saved-summary copy at noon IST. No manual request queue.
+export const copyCisCollectionsToSales = onSchedule({ schedule: '0 12 * * *', timeZone: 'Asia/Kolkata', region: 'asia-south1', serviceAccount: 'cis-sales-copy@cisapp-236ab.iam.gserviceaccount.com', timeoutSeconds: 540, maxInstances: 1, retryCount: 3 }, async () => {
   logger.info('Collections copy result', await copyCollectionsToSales(getFirestore(), salesDatabase()));
 });
