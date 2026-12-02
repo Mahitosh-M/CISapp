@@ -1,11 +1,9 @@
+import { readSavedCollectionsExport } from './collectionsSummary';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getFirestore, Timestamp, FieldValue, type Firestore } from 'firebase-admin/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { logger } from 'firebase-functions';
-import { buildCollectionRows } from '../../src/utils/collectionRows';
-import { mapCustomerDoc, mapInvoiceDoc, mapPaymentDoc } from '../../src/utils/financialDocuments';
-import { mergeWithDefaultSettings } from '../../src/utils/settings';
-import { isValidBonusInvoice } from '../../src/utils/bonusPc';
+import { mapCustomerDoc } from '../../src/utils/financialDocuments';
 import { orderFollowUpProjection } from './salesOrderFollowUp';
 import { FIRST_CALL_DATE, indiaDate } from './salesCallingPolicy';
 
@@ -16,26 +14,7 @@ function salesDatabase() {
   return getFirestore(app);
 }
 
-export async function readCollectionsExport(source: Firestore, now = new Date()) {
-  return source.runTransaction(async tx => {
-    const [cs, ins, ps, config] = await Promise.all([
-      tx.get(source.collection('customers').where('branchId', 'in', ['MASKI', 'SINDHANUR']).limit(LIMIT + 1)),
-      tx.get(source.collection('invoices').where('shopId', 'in', ['SHOP_A', 'SHOP_S']).limit(LIMIT + 1)),
-      tx.get(source.collection('payments').where('shopId', 'in', ['SHOP_A', 'SHOP_S']).limit(LIMIT + 1)),
-      tx.get(source.doc('settings/appSettings')),
-    ]);
-    if ([cs, ins, ps].some(s => s.size > LIMIT)) throw Error('Collections export limit exceeded; previous balances retained.');
-    const customers = cs.docs.map(d => mapCustomerDoc(d.id, d.data()));
-    const invoices = ins.docs.map(d => mapInvoiceDoc(d.id, d.data()));
-    const payments = ps.docs.map(d => mapPaymentDoc(d.id, d.data()));
-    const today = indiaDate(now), asOf = cs.readTime.toDate().toISOString();
-    const rows = buildCollectionRows(customers, invoices, payments, mergeWithDefaultSettings(config.data()), today);
-    const balances = new Map(rows.map(r => [r.customer.id, r]));
-    const lastOrders = new Map<string, string>();
-    for (const i of invoices) if (isValidBonusInvoice(i) && !i.invoiceNumber?.startsWith('0000-OPENING') && i.date <= today && i.date > (lastOrders.get(i.customerId) || '')) lastOrders.set(i.customerId, i.date);
-    return { customers, balances, lastOrders, today, asOf, sourceRecords: cs.size + ins.size + ps.size + 1 };
-  }, { readOnly: true });
-}
+export { readSavedCollectionsExport as readCollectionsExport } from './collectionsSummary';
 
 export function copiedCallRow(customer: ReturnType<typeof mapCustomerDoc>, balance: { outstandingAmount: number; lastPaymentDate?: string } | undefined, current: Record<string, any> | undefined, asOf: string) {
   const totalPending = Math.max(0, customer.totalOutstandingAmount ?? 0);
@@ -58,13 +37,13 @@ export async function copyCollectionsToSales(source: Firestore, sales: Firestore
   const acquired = await sales.runTransaction(async tx => {
     const old = (await tx.get(stateRef)).data() || {};
     if (old.lockUntil?.toMillis() > now.getTime()) return false;
-    if (old.callingSchemaVersion === 3 && old.lastSuccessfulAt && !requests.size && (!noon || old.lastScheduledSlot >= day + 'T12')) return false;
+    if (old.callingSchemaVersion === 4 && old.lastSuccessfulAt && !requests.size && (!noon || old.lastScheduledSlot >= day + 'T12')) return false;
     tx.set(stateRef, { ...old, status: 'RUNNING', runId, lockUntil: Timestamp.fromMillis(now.getTime() + 12 * 60000), lastAttempt: FieldValue.serverTimestamp(), error: '' });
     return true;
   });
   if (!acquired) return { skipped: true };
   try {
-    const data = await readCollectionsExport(source, now);
+    const data = await readSavedCollectionsExport(source, now);
     // Validate the whole export before publishing financial rows.
     for (const c of data.customers) copiedCallRow(c, data.balances.get(c.id), undefined, data.asOf);
     const legacy = await sales.collection('followUps').limit(LIMIT + 1).get();
@@ -95,7 +74,7 @@ export async function copyCollectionsToSales(source: Firestore, sales: Firestore
     await sales.runTransaction(async tx => {
       const old = (await tx.get(stateRef)).data();
       if (old?.runId !== runId) throw Error('Collections copy lock changed');
-      tx.set(stateRef, { ...old, status: 'SUCCESS', runId: null, lockUntil: null, lastReadTime: data.asOf, lastSuccessfulAt: FieldValue.serverTimestamp(), fullCheckDay: day, lastScheduledSlot: noon ? day + 'T12' : old.lastScheduledSlot || '', sourceRecords: data.sourceRecords, customerCount: data.balances.size, callingSchemaVersion: 3, error: '' });
+      tx.set(stateRef, { ...old, status: 'SUCCESS', runId: null, lockUntil: null, lastReadTime: data.asOf, lastSuccessfulAt: FieldValue.serverTimestamp(), fullCheckDay: day, lastScheduledSlot: noon ? day + 'T12' : old.lastScheduledSlot || '', sourceRecords: data.sourceRecords, customerCount: data.balances.size, callingSchemaVersion: 4, error: '' });
     });
     return { customerCount: data.balances.size, sourceRecords: data.sourceRecords };
   } catch (e) {
