@@ -8,6 +8,7 @@ import { logger } from 'firebase-functions';
 initializeApp();
 
 export { getMonthlyCashExpenses, closeMonthlyCashExpenses } from './monthlyCashExpenses';
+export { copyCisCollectionsToSales } from './salesCollectionsCopy';
 
 
 const db = getFirestore();

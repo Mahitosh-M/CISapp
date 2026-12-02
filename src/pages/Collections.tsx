@@ -1,4 +1,4 @@
-import {invoiceReceivableAmount} from '../utils/invoiceCharges';
+import { buildCollectionRows } from '../utils/collectionRows';
 import { useEffect, useMemo, useState } from 'react';
 import { CircleDollarSign, Download } from 'lucide-react';
 import SectionHeader from '../components/SectionHeader';
@@ -13,8 +13,7 @@ import type { AppSettings, Customer, Invoice, Payment, ShopId } from '../types';
 import { downloadCollectionsPdf } from '../utils/collectionsPdf';
 import { getTodayDateString } from '../utils/dateUtils';
 import { formatMoney, formatShortDate } from '../utils/formatters';
-import { getInvoicePaymentEffect, getPendingAmount } from '../utils/paymentUtils';
-import { DEFAULT_SETTINGS, getEffectiveInvoiceDueDate } from '../utils/settings';
+import { DEFAULT_SETTINGS } from '../utils/settings';
 import { getAssignedStaffShopId, getShopName } from '../utils/shops';
 
 type CollectionCustomerRow = {
@@ -26,12 +25,6 @@ type CollectionCustomerRow = {
 
 const getBranchForShop = (shopId: 'SHOP_A' | 'SHOP_S') => shopId === 'SHOP_S' ? 'SINDHANUR' : 'MASKI';
 
-const getDaysSince = (date?: string) => {
-  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return undefined;
-  const today = new Date(`${getTodayDateString()}T00:00:00`).getTime();
-  const paymentDate = new Date(`${date}T00:00:00`).getTime();
-  return Number.isNaN(paymentDate) ? undefined : Math.max(0, Math.floor((today - paymentDate) / 86400000));
-};
 
 const Collections = () => {
   const { userProfile } = useAuth();
@@ -118,31 +111,7 @@ const Collections = () => {
   }, [selectedShopId]);
 
   const rows = useMemo<CollectionCustomerRow[]>(() => {
-    const paymentsByInvoiceId = payments.reduce((totals, payment) => {
-      totals.set(payment.invoiceId, (totals.get(payment.invoiceId) ?? 0) + getInvoicePaymentEffect(payment));
-      return totals;
-    }, new Map<string, number>());
-    const today = getTodayDateString();
-    return customers
-      .map((customer) => {
-        const paymentDates = payments
-          .filter((payment) => payment.customerId === customer.id && Boolean(payment.date))
-          .map((payment) => payment.date)
-          .sort();
-        const lastPaymentDate = paymentDates[paymentDates.length - 1];
-        const notYetDueAmount = invoices
-          .filter((invoice) => invoice.customerId === customer.id)
-          .filter((invoice) => getEffectiveInvoiceDueDate(invoice.date, invoice.dueDate, customer.tier, settings) >= today)
-          .reduce((sum, invoice) => sum + getPendingAmount(invoiceReceivableAmount(invoice), paymentsByInvoiceId.get(invoice.id) ?? 0), 0);
-        return {
-          customer,
-          outstandingAmount: Math.max(0, (customer.totalOutstandingAmount ?? 0) - notYetDueAmount),
-          lastPaymentDate,
-          lastPaymentDays: getDaysSince(lastPaymentDate)
-        };
-      })
-      .filter((row) => row.outstandingAmount > 0)
-      .sort((left, right) => right.outstandingAmount - left.outstandingAmount || left.customer.name.localeCompare(right.customer.name));
+    return buildCollectionRows(customers, invoices, payments, settings, getTodayDateString());
   }, [customers, invoices, payments, settings]);
 
   const totalOverdue = useMemo(() => rows.reduce((sum, row) => sum + row.outstandingAmount, 0), [rows]);
