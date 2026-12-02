@@ -45,11 +45,11 @@ async function loaded() { await screen.findByRole('button', { name: 'Performance
 
 beforeEach(() => {
   vi.clearAllMocks();
-  reads.expenses.mockResolvedValue([buildMonthlyExpenseSummary('2026-11', [
+  reads.expenses.mockResolvedValue({ rows: [{ ...buildMonthlyExpenseSummary('2026-11', [
     { shopId: 'SHOP_A', amount: 50, category: 'salary', createdAt: '2026-11-02' },
     { shopId: 'SHOP_A', amount: 20, category: 'emi', createdAt: '2026-11-02' },
     { shopId: 'SHOP_A', amount: 1000, category: 'purchases', createdAt: '2026-11-02' }
-  ], '2026-11-06T10:00:00Z')]);
+  ], '2026-11-06T10:00:00Z'), closeVersion: 1, closedAt: '2026-12-01T00:10:00+05:30', basis: 'month-end' }], pendingMonths: [] });
   reads.customers.mockResolvedValue(customers);
   reads.count.mockResolvedValue(customers.length);
   reads.snapshots.mockResolvedValue([{ id:'2026-11', month:'2026-11', totalSales:99999, totalProfit:9999, paymentsReceived:999, invoiceCount:99, needsBackfill:false }]);
@@ -93,7 +93,7 @@ describe('Admin Analytics customer type selection', () => {
     await waitFor(() => expect(within(table).getAllByRole('row')[1].textContent).toContain('Rs. 2,000'));
     expect(table.textContent).not.toContain('99,999');
     expect(within(table).getAllByRole('row')[1].textContent).toContain('Rs. 130');
-    expect(reads.expenses).toHaveBeenCalledWith(['2026-11'], false);
+    expect(reads.expenses).toHaveBeenCalledWith(['2026-11']);
     click('Collection Health');
     await waitFor(() => expect(metric('Total Due for Collection')).toContain('Rs. 2,800'));
     expect(metric('Due Actually Collected')).toContain('Rs. 400');
