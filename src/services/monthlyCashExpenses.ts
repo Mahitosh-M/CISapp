@@ -1,6 +1,6 @@
 import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
 import { app } from '../firebase';
-import type { MonthlyExpenseSummary } from '../utils/cashExpenseSummary';
+import type { ExpenseCloseReport } from '../utils/cashExpenseSummary';
 let functions: ReturnType<typeof getFunctions> | undefined;
 function reportFunctions() {
   if (!functions) {
@@ -12,8 +12,11 @@ function reportFunctions() {
   }
   return functions;
 }
-export async function getMonthlyCashExpenses(months: string[], refresh = false): Promise<MonthlyExpenseSummary[]> {
-  const result = await httpsCallable<{ months: string[]; refresh: boolean }, { rows: MonthlyExpenseSummary[] }>(reportFunctions(), 'getMonthlyCashExpenses')({ months, refresh });
-  if (result.data.rows.length !== new Set(months).size || result.data.rows.some(row => row.version !== 1 || !months.includes(row.month))) throw new Error('Complete expense totals are unavailable. Refresh the report.');
-  return result.data.rows;
+export async function getMonthlyCashExpenses(months: string[]): Promise<ExpenseCloseReport> {
+  const result = await httpsCallable<{ months: string[] }, ExpenseCloseReport>(reportFunctions(), 'getMonthlyCashExpenses')({ months });
+  const data = result.data;
+  if (!Array.isArray(data.rows) || !Array.isArray(data.pendingMonths)) throw new Error('Month-end close is unavailable.');
+  const received = [...data.rows.map(row => row.month), ...data.pendingMonths];
+  if (new Set(received).size !== new Set(months).size || received.some(month => !months.includes(month)) || data.rows.some(row => row.closeVersion !== 1)) throw new Error('Incomplete month-end close.');
+  return data;
 }

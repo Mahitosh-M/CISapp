@@ -7,7 +7,7 @@ import { logger } from 'firebase-functions';
 
 initializeApp();
 
-export { getMonthlyCashExpenses, syncMonthlyCashExpenses } from './monthlyCashExpenses';
+export { getMonthlyCashExpenses, closeMonthlyCashExpenses } from './monthlyCashExpenses';
 
 
 const db = getFirestore();

@@ -2,9 +2,11 @@ export type ExpenseShop = 'SHOP_A' | 'SHOP_S';
 export interface ExpenseTotals { operating: number; emi: number; purchases: number; total: number; count: number }
 export interface MonthlyExpenseSummary {
   version: 1; month: string; generatedAt: string;
+  closedAt?: string; closeVersion?: 1; basis?: 'month-end' | 'legacy-snapshot';
   byShop: Record<ExpenseShop, ExpenseTotals>;
   days: Record<string, Record<ExpenseShop, ExpenseTotals>>;
 }
+export interface ExpenseCloseReport { rows: MonthlyExpenseSummary[]; pendingMonths: string[] }
 export const emptyExpenseTotals = (): ExpenseTotals => ({ operating: 0, emi: 0, purchases: 0, total: 0, count: 0 });
 const shops = (): Record<ExpenseShop, ExpenseTotals> => ({ SHOP_A: emptyExpenseTotals(), SHOP_S: emptyExpenseTotals() });
 const money = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;

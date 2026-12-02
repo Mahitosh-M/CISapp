@@ -1127,7 +1127,7 @@ const Analytics = () => {
             </div>
             <div style={{overflowX:'auto'}}><table style={tableStyle}><thead><tr>{['Customer','Outstanding','Overdue','Days outstanding','Overdue days','Calculated profit','Capital cost','Credit impact %'].map(h=><th key={h} style={{...cellStyle,background:'var(--role-card-subtle)',textAlign:'left'}}>{h}</th>)}</tr></thead><tbody>{capitalImpact.rows.slice(0,20).map(r=>{const pct=r.profit>0?r.capitalCost/r.profit*100:undefined;return <tr key={r.customerId}><td style={cellStyle}><strong>{r.customerName}</strong></td><td style={cellStyle}>{formatMoney(r.outstanding)}</td><td style={cellStyle}>{formatMoney(r.overdue)}</td><td style={cellStyle}>{r.days}</td><td style={cellStyle}>{r.overdueDays}</td><td style={cellStyle}>{formatMoney(r.profit)}</td><td style={cellStyle}>{formatMoney(r.capitalCost)}</td><td style={cellStyle}>{pct===undefined?'N/A':formatPercent(pct)}</td></tr>})}{capitalImpact.rows.length===0?<tr><td style={cellStyle} colSpan={8}>No credit receivables for this period.</td></tr>:null}</tbody></table></div>
           </div> : null}
-          {activeSection === 'breakeven' ? <CashExpenseBreakeven months={monthlyBreakevenRows} from={activeFromDate} to={activeToDate} scope={analyticsScope} shared={needsCustomerTypes} /> : null}
+          {activeSection === 'breakeven' ? <CashExpenseBreakeven months={monthlyBreakevenRows} from={activeFromDate} to={activeToDate} scope={analyticsScope} shared={needsCustomerTypes} onScopeChange={setAnalyticsScope} /> : null}
 
           {activeSection === 'contribution' ? <div style={gridStyle}>
             {renderContributionPie('Sales Contribution', salesPieRows)}
