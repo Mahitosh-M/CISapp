@@ -8,6 +8,7 @@ import { logger } from 'firebase-functions';
 initializeApp();
 
 export { getMonthlyCashExpenses, closeMonthlyCashExpenses } from './monthlyCashExpenses';
+export { copyCisCollectionsToSales } from './salesCollectionsCopy';
 
 
 const db = getFirestore();
@@ -84,3 +85,5 @@ export { createOrderAdminSession } from './orderAdminSession';
 export { manageCashTransfer, createCashExpense } from './cashTransfers';
 
 export { activateStaffCash, manageStaffCashAllocation, syncStaffPaymentCash, syncStaffExpenseCash, syncStaffTransferCash } from './staffCash';
+
+export { updateCustomerCollectionSummary, updateInvoiceCollectionSummary, updatePaymentCollectionSummary, updateCollectionSummaryPolicy } from './collectionsSummary';
