@@ -10,7 +10,7 @@ vi.mock('../services/monthlyCashExpenses', () => ({ getMonthlyCashExpenses: read
 vi.mock('../services/firestoreService', () => ({
   getCustomers: reads.customers, getInvoices: reads.invoices, getPayments: reads.payments,
   getCustomerCount: reads.count, getBusinessMonthlySnapshots: reads.snapshots,
-  getAppSettings: async () => ({ ...DEFAULT_SETTINGS, fixedMonthlyCosts: 0 })
+  getAppSettings: async () => ({ ...DEFAULT_SETTINGS, fixedMonthlyCosts: 100000 })
 }));
 vi.mock('../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ userProfile: { role: 'Admin' } }) }));
@@ -94,6 +94,9 @@ describe('Admin Analytics customer type selection', () => {
     expect(table.textContent).not.toContain('99,999');
     expect(within(table).getAllByRole('row')[1].textContent).toContain('Rs. 130');
     expect(reads.expenses).toHaveBeenCalledWith(['2026-11']);
+    expect(within(table).getByRole('columnheader', { name: 'Profit after expenses', exact: true })).toBeTruthy();
+    expect(table.textContent).not.toContain('100,000');
+    expect(table.textContent).not.toContain('Status');
     click('Collection Health');
     await waitFor(() => expect(metric('Total Due for Collection')).toContain('Rs. 2,800'));
     expect(metric('Due Actually Collected')).toContain('Rs. 400');
@@ -109,6 +112,16 @@ describe('Admin Analytics customer type selection', () => {
     expect(reads.customers).toHaveBeenCalledTimes(1);
     expect(reads.invoices).toHaveBeenCalledTimes(2);
     expect(reads.payments).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not substitute fixed business costs before the month-end expense close', async () => {
+    reads.expenses.mockResolvedValue({rows: [], pendingMonths:['2026-11']});
+    render(<Analytics />); await loaded(); click('Breakeven Analysis');
+    await screen.findByText('Month-end close pending');
+    expect(screen.getByRole('table').textContent).toContain('Not closed');
+    expect(screen.queryByText('Profit after expenses', {exact:true})?.tagName).toBe('TH');
+    expect(screen.queryByText('Fixed cost not set')).toBeNull();
+    expect(reads.expenses).toHaveBeenCalledTimes(1);
   });
 
   it('returns to Both while group details are still loading without leaving the page stuck', async () => {

@@ -562,8 +562,6 @@ const Analytics = () => {
       const grossProfit = detailedDataLoaded || needsCustomerTypes
         ? monthInvoices.reduce((sum, invoice) => sum + invoice.totalProfit, 0)
         : monthSnapshot?.totalProfit ?? 0;
-      const fixedCost = Math.max(0, settings.fixedMonthlyCosts);
-      const bookProfit = grossProfit - fixedCost;
       const monthFromDate = month === activeFromDate.slice(0, 7) ? activeFromDate : `${month}-01`;
       const monthToDate = month === activeToDate.slice(0, 7)
         ? activeToDate
@@ -576,24 +574,12 @@ const Analytics = () => {
         settings,
         analyticsScope
       ).capitalCost;
-      const actualProfit = bookProfit - lateCreditCost;
-      const margin = sales > 0 ? (grossProfit / sales) * 100 : 0;
-      const breakEvenSales = margin > 0 && fixedCost > 0 ? fixedCost / (margin / 100) : 0;
       return {
         month,
         monthLabel: formatMonthLabel(month),
         sales,
         grossProfit,
-        fixedCost,
-        bookProfit,
-
-        lateCreditCost,
-
-        actualProfit,
-
-        netProfit: actualProfit,
-        breakEvenSalesGap: breakEvenSales > 0 ? Math.max(0, breakEvenSales - sales) : fixedCost > 0 ? fixedCost : 0,
-        status: fixedCost <= 0 ? 'Fixed cost not set' : actualProfit >= 0 ? 'Profitable after credit cost' : 'Below breakeven after credit cost'
+        lateCreditCost
       };
     });
   }, [activeFromDate, activeToDate, analyticsScope, collectionInvoices, collectionPayments, detailedDataLoaded, filteredInvoices, monthlySnapshots, needsCustomerTypes, selectedMonthKeys, settings]);
