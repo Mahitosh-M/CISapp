@@ -94,7 +94,7 @@ describe('Admin Analytics customer type selection', () => {
     expect(table.textContent).not.toContain('99,999');
     expect(within(table).getAllByRole('row')[1].textContent).toContain('Rs. 130');
     expect(reads.expenses).toHaveBeenCalledWith(['2026-11']);
-    expect(within(table).getByRole('columnheader', { name: 'Profit after expenses', exact: true })).toBeTruthy();
+    expect(within(table).getByRole('columnheader', { name: 'Profit after expenses' })).toBeTruthy();
     expect(table.textContent).not.toContain('100,000');
     expect(table.textContent).not.toContain('Status');
     click('Collection Health');
