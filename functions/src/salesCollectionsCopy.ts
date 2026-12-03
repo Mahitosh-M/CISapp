@@ -16,16 +16,26 @@ function salesDatabase() {
 
 export { readSavedCollectionsExport as readCollectionsExport } from './collectionsSummary';
 
-export function copiedCallRow(customer: ReturnType<typeof mapCustomerDoc>, balance: { outstandingAmount: number; lastPaymentDate?: string } | undefined, current: Record<string, any> | undefined, asOf: string) {
+export function copiedCallRow(customer: ReturnType<typeof mapCustomerDoc>, balance: { outstandingAmount: number; lastPaymentDate?: string; oldestDueDate?: string | null; lastReceiptAt?: string | null } | undefined, current: Record<string, any> | undefined, asOf: string, queueDay = indiaDate(new Date(asOf))) {
   const totalPending = Math.max(0, customer.totalOutstandingAmount ?? 0);
   const overdueAmount = balance?.outstandingAmount ?? 0;
   if (!Number.isFinite(totalPending) || !Number.isFinite(overdueAmount) || overdueAmount > totalPending) throw Error('Invalid Collections balance; previous balances retained.');
   if (totalPending <= 0) return null;
+  const promised = current?.followUpStatus === 'PROMISED' && Boolean(current?.promiseDate);
+  const recorded = current?.promiseRecordedAt?.toMillis?.() ?? current?.lastContactAt?.toMillis?.();
+  const received = Date.parse(balance?.lastReceiptAt || '');
+  const promisePaid = promised && Number.isFinite(recorded) && Number.isFinite(received) && received > recorded;
+  const openPromise = promised && !promisePaid;
+  const critical = Boolean(openPromise && current?.promiseDate < queueDay);
+  const unreachableHold = current?.followUpStatus === 'UNREACHABLE' && current?.nextCallDate > queueDay;
   return {
-    promiseDate: '', promiseAmount: 0, nextCallDate: FIRST_CALL_DATE, promiseDueAt: null,
+    promiseDate: '', promiseAmount: 0, promiseDueAt: null, promiseRecordedAt: null,
     lastContactBy: '', lastContactName: '', lastContactAt: null, notes: '', revision: 0, ...current,
-    followUpStatus: current?.followUpStatus === 'PROMISED' ? 'PROMISED' : 'CALL',
+    followUpStatus: openPromise ? 'PROMISED' : unreachableHold ? 'UNREACHABLE' : 'CALL',
+    nextCallDate: openPromise && current?.nextCallDate > queueDay ? current?.nextCallDate : unreachableHold ? current?.nextCallDate : FIRST_CALL_DATE,
+    critical, prioritySort: critical ? 0 : 1, lastReceiptAt: balance?.lastReceiptAt || null,
     customerId: customer.id, name: text(customer.name || 'Unnamed customer', 180), phone: text(customer.mobile, 40), area: text(customer.area, 180), branchId: customer.branchId,
+    oldestDueDate: balance?.oldestDueDate || null,
     totalPending, overdueAmount, lastPaymentDate: balance?.lastPaymentDate || null, lastPaymentSort: balance?.lastPaymentDate || FIRST_CALL_DATE,
     active: overdueAmount > 0, sourceAsOf: asOf,
   };
@@ -45,7 +55,7 @@ export async function copyCollectionsToSales(source: Firestore, sales: Firestore
   try {
     const data = await readSavedCollectionsExport(source, now);
     // Validate the whole export before publishing financial rows.
-    for (const c of data.customers) copiedCallRow(c, data.balances.get(c.id), undefined, data.asOf);
+    for (const c of data.customers) copiedCallRow(c, data.balances.get(c.id), undefined, data.asOf, data.today);
     const legacy = await sales.collection('followUps').limit(LIMIT + 1).get();
     if (legacy.size > LIMIT) throw Error('Follow-up limit exceeded.');
     const legacyByCustomer = new Map<string, Record<string, any>[]>();
@@ -54,7 +64,7 @@ export async function copyCollectionsToSales(source: Firestore, sales: Firestore
       const ref = sales.doc('callingCustomers/' + c.id), orderRef = sales.doc('callingOrderFollowUps/' + c.id);
       await sales.runTransaction(async tx => {
         const [before, order] = await Promise.all([tx.get(ref), tx.get(orderRef)]);
-        const row = copiedCallRow(c, data.balances.get(c.id), before.data(), data.asOf);
+        const row = copiedCallRow(c, data.balances.get(c.id), before.data(), data.asOf, data.today);
         if (row) tx.set(ref, row); else if (before.exists) tx.delete(ref);
         tx.set(orderRef, { dismissed: false, dismissedBy: '', dismissedAt: null, ...order.data(), customerId: c.id, name: text(c.name || 'Unnamed customer', 180), phone: text(c.mobile, 40), area: text(c.area, 180), branchId: c.branchId, ...orderFollowUpProjection(data.lastOrders.get(c.id) || null, legacyByCustomer.get(c.id) || [], data.today), sourceAsOf: data.asOf });
       });
@@ -70,7 +80,7 @@ export async function copyCollectionsToSales(source: Firestore, sales: Firestore
     await sales.runTransaction(async tx => {
       const old = (await tx.get(stateRef)).data();
       if (old?.runId !== runId) throw Error('Collections copy lock changed');
-      tx.set(stateRef, { ...old, status: 'SUCCESS', runId: null, lockUntil: null, lastReadTime: data.asOf, lastSuccessfulAt: FieldValue.serverTimestamp(), fullCheckDay: day, lastScheduledSlot: noon ? day + 'T12' : old.lastScheduledSlot || '', sourceRecords: data.sourceRecords, customerCount: data.balances.size, callingSchemaVersion: 5, error: '' });
+      tx.set(stateRef, { ...old, status: 'SUCCESS', runId: null, lockUntil: null, lastReadTime: data.asOf, lastSuccessfulAt: FieldValue.serverTimestamp(), fullCheckDay: day, lastScheduledSlot: noon ? day + 'T12' : old.lastScheduledSlot || '', sourceRecords: data.sourceRecords, customerCount: data.balances.size, callingSchemaVersion: 6, error: '' });
     });
     return { customerCount: data.balances.size, sourceRecords: data.sourceRecords };
   } catch (e) {
@@ -83,6 +93,6 @@ export async function copyCollectionsToSales(source: Firestore, sales: Firestore
 }
 
 // One daily saved-summary copy at noon IST. No manual request queue.
-export const copyCisCollectionsToSales = onSchedule({ schedule: '0 12 * * *', timeZone: 'Asia/Kolkata', region: 'asia-south1', serviceAccount: 'cis-sales-copy@cisapp-236ab.iam.gserviceaccount.com', timeoutSeconds: 540, maxInstances: 1, retryCount: 3 }, async () => {
+export const copyCisCollectionsToSales = onSchedule({ schedule: '0 12 * * *', timeZone: 'Asia/Kolkata', region: 'asia-south1', serviceAccount: 'cis-sales-copy@cisapp-236ab.iam.gserviceaccount.com', timeoutSeconds: 540, maxInstances: 1, retryCount: 5, minBackoffSeconds: 60, maxBackoffSeconds: 300, maxRetrySeconds: 1800 }, async () => {
   logger.info('Collections copy result', await copyCollectionsToSales(getFirestore(), salesDatabase()));
 });
