@@ -4,7 +4,21 @@ import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { copyCollectionsToSales, copiedCallRow } from './salesCollectionsCopy';
 import { mapCustomerDoc } from '../../src/utils/financialDocuments';
-import { refreshCollectionSummary, readSavedCollectionsExport } from './collectionsSummary';
+import { buildDailyCollectionsSnapshot, readSavedCollectionsExport } from './collectionsSummary';
+
+test('missed promises are critical until a positive receipt after the promise', () => {
+  const c = mapCustomerDoc('one', { name:'Customer', branchId:'MASKI', totalOutstandingAmount:1000 });
+  const promise = { followUpStatus:'PROMISED', promiseDate:'2026-12-01', nextCallDate:'2026-12-01', promiseAmount:500, promiseRecordedAt:Timestamp.fromDate(new Date('2026-11-30T10:00:00Z')) };
+  const due = { outstandingAmount:900, lastReceiptAt:null };
+  let row = copiedCallRow(c,due,promise,'2026-12-02T06:28:00Z','2026-12-02')!;
+  assert.equal(row.critical,true);assert.equal(row.prioritySort,0);assert.equal(row.followUpStatus,'PROMISED');
+  row = copiedCallRow(c,{...due,lastReceiptAt:'2026-11-29T10:00:00Z'},promise,'2026-12-02T06:28:00Z','2026-12-02')!;
+  assert.equal(row.critical,true);
+  row = copiedCallRow(c,{...due,lastReceiptAt:'2026-12-01T10:00:00Z'},promise,'2026-12-02T06:28:00Z','2026-12-02')!;
+  assert.equal(row.critical,false);assert.equal(row.prioritySort,1);assert.equal(row.followUpStatus,'CALL');assert.equal(row.active,true);
+  row = copiedCallRow(c,due,{...promise,promiseDate:'2026-12-05',nextCallDate:'2026-12-05'},'2026-12-02T06:28:00Z','2026-12-02')!;
+  assert.equal(row.critical,false);assert.equal(row.nextCallDate,'2026-12-05');
+});
 
 test('Collections copy preserves staff work, confirms payments, and reads CISapp only when due', { skip: !process.env.FIRESTORE_EMULATOR_HOST }, async () => {
   const source = getFirestore(initializeApp({ projectId: 'demo-copy-source' }, 'copy-source-test'));
@@ -19,15 +33,16 @@ test('Collections copy preserves staff work, confirms payments, and reads CISapp
   await source.doc('payments/p').set({ customerId: 'a', invoiceId: 'notdue', shopId: 'SHOP_S', date: '2026-12-01', amount: 100, cashDiscount: 50 });
   await sales.doc('callingCustomers/a').set({ followUpStatus: 'PROMISED', promiseDate: '2026-12-10', promiseAmount: 500, nextCallDate: '2026-12-10', notes: 'Keep this promise', revision: 4 });
   await sales.doc('callingOrderFollowUps/a').set({ dismissed: true, dismissedBy: 'staff', dismissedAt: Timestamp.now() });
+  await sales.doc('callingCustomers/b').set({followUpStatus:'UNREACHABLE',nextCallDate:'2026-12-03',notes:'Called today'});
   await sales.doc('callingCustomers/removed').set({ active: true });
   const original = (await source.doc('customers/a').get()).data();
-  await assert.rejects(readSavedCollectionsExport(source, now), /initialization/);
-  for (const id of ['a', 'b']) await refreshCollectionSummary(source, id);
-  await source.doc('collectionSummaryState/current').set({ initialized: true });
+  await assert.rejects(readSavedCollectionsExport(source, now), /not ready/);
+  await buildDailyCollectionsSnapshot(source, new Date('2026-12-02T06:28:00Z'));
   // Fail the test if the daily push attempts to read raw source collections.
+  let expectedDay = '2026-12-02';
   const summariesOnly = {
     doc: source.doc.bind(source), runTransaction: source.runTransaction.bind(source),
-    collection(name: string) { assert.equal(name, 'salesCollectionSummaries'); return source.collection(name); },
+    collection(name: string) { assert.equal(name, 'salesCollectionRuns/' + expectedDay + '/customers'); return source.collection(name); },
   } as any;
   const first = await copyCollectionsToSales(summariesOnly, sales, now);
   assert.equal(first.customerCount, 2);
@@ -42,12 +57,16 @@ test('Collections copy preserves staff work, confirms payments, and reads CISapp
   assert.deepEqual(await copyCollectionsToSales(forbiddenSource, sales, now), { skipped: true });
   // Payment updates the saved summary today, but Salesapp changes at noon tomorrow.
   await source.doc('customers/a').update({ totalOutstandingAmount: 0 });
-  await refreshCollectionSummary(source, 'a');
+
   assert.deepEqual(await copyCollectionsToSales(forbiddenSource, sales, now), { skipped: true });
   assert.equal((await sales.doc('callingCustomers/a').get()).exists, true);
   assert.deepEqual(await copyCollectionsToSales(forbiddenSource, sales, new Date('2026-12-03T03:00:00Z')), { skipped: true });
+  await buildDailyCollectionsSnapshot(source, new Date('2026-12-03T06:28:00Z'));
+  expectedDay = '2026-12-03';
   await copyCollectionsToSales(summariesOnly, sales, new Date('2026-12-03T06:30:00Z'));
   assert.equal((await sales.doc('callingCustomers/a').get()).exists, false);
+  assert.equal((await sales.doc('callingCustomers/b').get()).data()?.followUpStatus, 'CALL');
+  assert.equal((await sales.doc('callingCustomers/b').get()).data()?.nextCallDate, '0001-01-01');
   assert.equal((await sales.doc('callingSyncState/current').get()).data()?.lastScheduledSlot, '2026-12-03T12');
-  assert.equal(copiedCallRow(mapCustomerDoc('paid', { totalOutstandingAmount: 0 }), undefined, undefined, ''), null);
+  assert.equal(copiedCallRow(mapCustomerDoc('paid', { totalOutstandingAmount: 0 }), undefined, undefined, now.toISOString()), null);
 });

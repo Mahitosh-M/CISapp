@@ -15,3 +15,7 @@ One-time initialization builds current customer summaries after deploying trigge
 Validation: frontend/Functions builds passed; four emulator cases cover canonical calculations, date rollover, legacy payment links, source deletion, credit-policy changes, promise preservation, full-payment removal, next-noon payment confirmation and a guard that throws if the daily copier reads raw source collections.
 
 Deployment verified on 2 December 2026: all four summary triggers and the push worker are ACTIVE. Initialization produced 96 saved customer summaries. A live worker run successfully copied and verified all 59 overdue customers using 98 source summary/state/policy documents, with no invoice or payment history scan. Cloud Scheduler is enabled in Asia/Kolkata. The scheduler now runs only at noon; there are no manual requests. The password-based GitHub schedule is removed from Salesapp main.
+
+## Superseding daily snapshot release — 3 December 2026
+
+Source summaries now rebuild only at 11:58 AM IST, using a frozen per-day generation. The four earlier per-change triggers have been removed from production. The noon copier reads that generation and retries if it is not ready. See DAILY-CALLING-SNAPSHOT.md for shared promise and critical-payment behavior. Both deployed schedules and functions were verified ACTIVE/ENABLED; no manual source scan was run for release verification.

@@ -86,4 +86,4 @@ export { manageCashTransfer, createCashExpense } from './cashTransfers';
 
 export { activateStaffCash, manageStaffCashAllocation, syncStaffPaymentCash, syncStaffExpenseCash, syncStaffTransferCash } from './staffCash';
 
-export { updateCustomerCollectionSummary, updateInvoiceCollectionSummary, updatePaymentCollectionSummary, updateCollectionSummaryPolicy } from './collectionsSummary';
+export { createDailyCollectionsSnapshot } from './collectionsSummary';
