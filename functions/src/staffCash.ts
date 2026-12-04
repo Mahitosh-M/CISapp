@@ -145,10 +145,11 @@ export async function allocateStaffCash(uid: string | undefined, input: unknown,
   if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
   const data = requestObject(input, ['id', 'shopId', 'staffUid', 'direction', 'amount', 'note']);
   const id = identifier(data.id), staffUid = identifier(data.staffUid);
-  if (!validShop(data.shopId) || !['allocate', 'return'].includes(String(data.direction))) throw new HttpsError('invalid-argument', 'Select a shop and cash direction.');
+  if (!validShop(data.shopId) || !['allocate', 'return', 'deficit'].includes(String(data.direction))) throw new HttpsError('invalid-argument', 'Select a shop and cash direction.');
   const cashAmount = amount(data.amount);
   if (cashAmount <= 0 || cashAmount > 1e8 || typeof data.note !== 'string' || data.note.length > 160) throw new HttpsError('invalid-argument', 'Enter a positive whole rupee amount and note up to 160 characters.');
   const shopId = data.shopId, direction = data.direction, note = data.note.trim();
+  if (direction === 'deficit' && !note) throw new HttpsError('invalid-argument', 'Add a note explaining the Staff-paid amount.');
   return db.runTransaction(async tx => {
     const operationRef = db.doc(`staffCashAllocations/${id}`);
     const accountRef = db.doc(`staffCashAccounts/${accountId(shopId, staffUid)}`);
@@ -173,18 +174,19 @@ export async function allocateStaffCash(uid: string | undefined, input: unknown,
     const unassigned = amount(summary.data()!.availableBalance) - allAccounts.docs.reduce((sum, row) => sum + amount(row.data().availableBalance), 0);
     if (direction === 'allocate' && cashAmount > unassigned) throw new HttpsError('failed-precondition', 'Insufficient unassigned shop cash.');
     if (direction === 'return' && cashAmount > account.availableBalance) throw new HttpsError('failed-precondition', 'Staff does not have that much cash to return.');
+    if (direction === 'deficit' && (unassigned >= 0 || cashAmount > -unassigned)) throw new HttpsError('failed-precondition', 'Amount exceeds the negative unassigned balance.');
     const delta = direction === 'allocate' ? cashAmount : -cashAmount;
     tx.set(accountRef, { ...account, availableBalance: amount(account.availableBalance + delta),
       totalTransferredIn: amount(account.totalTransferredIn + (delta > 0 ? cashAmount : 0)),
-      totalTransferredOut: amount(account.totalTransferredOut + (delta < 0 ? cashAmount : 0)), updatedAt: FieldValue.serverTimestamp(),
+      totalTransferredOut: amount(account.totalTransferredOut + (delta < 0 && direction !== 'deficit' ? cashAmount : 0)), updatedAt: FieldValue.serverTimestamp(),
     });
     tx.create(operationRef, { shopId, staffUid, staffName: name, amount: cashAmount, direction, note,
       createdBy: uid, createdByName: String(actor.name || uid).slice(0, 160), createdAt: FieldValue.serverTimestamp(),
     });
     tx.create(accountRef.collection('entries').doc(`allocation_${id}`), {
       uid: staffUid, shopId, staffName: name, sourceId: id, source: 'staffCashAllocations',
-      kind: delta > 0 ? 'transfer-in' : 'transfer-out', sourceKind: delta > 0 ? 'transfer-in' : 'transfer-out',
-      amount: cashAmount, signedAmount: delta, title: delta > 0 ? 'Cash allocated by Admin' : 'Cash returned to shop',
+      kind: direction === 'deficit' ? 'adjustment-out' : delta > 0 ? 'transfer-in' : 'transfer-out', sourceKind: direction === 'deficit' ? 'adjustment-out' : delta > 0 ? 'transfer-in' : 'transfer-out',
+      amount: cashAmount, signedAmount: delta, title: direction === 'deficit' ? 'Staff-paid balance assigned by Admin' : delta > 0 ? 'Cash allocated by Admin' : 'Cash returned to shop',
       detail: note, expenseCategory: null, balanceAfter: account.availableBalance + delta, createdAt: FieldValue.serverTimestamp(),
     });
     return { alreadyApplied: false };

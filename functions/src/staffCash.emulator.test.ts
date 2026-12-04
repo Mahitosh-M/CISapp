@@ -171,3 +171,29 @@ test('pre-cutover and unchanged source barriers are cleared without changing his
   await reconcileStaffCash('payments', 'old-pending', db); assert.equal((await marker.get()).exists, false);
   assert.equal(await value('alice'), 0);
 });
+
+test('negative unassigned custody can be assigned once without another expense or shop transfer', { skip: !enabled }, async () => {
+ await activate(); await db.doc('shopCash/SHOP_A').update({availableBalance:-500});
+ const before=(await db.doc('shopCash/SHOP_A').get()).data();
+ await Promise.all([allocation('deficit','alice',300,'deficit'),allocation('deficit','alice',300,'deficit')]);
+ assert.equal(await value('alice'),-300);
+ assert.deepEqual((await db.doc('shopCash/SHOP_A').get()).data(),before);
+ assert.equal((await account('alice').collection('entries').get()).size,1);
+ assert.equal((await db.collection('staffCashAllocations').get()).size,1);
+ assert.equal((await db.collection('cashExpenses').get()).size,0);
+ assert.equal((await db.collection('shopTransfers').get()).size,0);
+ assert.equal((await account('alice').get()).data()?.totalTransferredOut,0);
+ await assert.rejects(allocation('too-much','bob',201,'deficit'));
+ await allocation('remaining','bob',200,'deficit');
+ assert.equal(await value('alice')+await value('bob'),-500);
+ await assert.rejects(allocation('no-deficit','bob',1,'deficit'));
+ await assert.rejects(allocation('deficit','alice',301,'deficit'));
+});
+test('concurrent negative assignments cannot allocate the same deficit twice', {skip:!enabled}, async()=>{
+ await activate(); await db.doc('shopCash/SHOP_A').update({availableBalance:-500});
+ const results=await Promise.allSettled([allocation('one','alice',400,'deficit'),allocation('two','bob',400,'deficit')]);
+ assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+ assert.equal(await value('alice')+await value('bob'),-400);
+ await assert.rejects(allocateStaffCash('admin',{id:'blank',shopId:'SHOP_A',staffUid:'alice',amount:100,direction:'deficit',note:''},db));
+ await assert.rejects(allocation('wrong-shop','other',100,'deficit'));
+});
