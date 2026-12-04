@@ -87,3 +87,5 @@ export { manageCashTransfer, createCashExpense } from './cashTransfers';
 export { activateStaffCash, manageStaffCashAllocation, syncStaffPaymentCash, syncStaffExpenseCash, syncStaffTransferCash } from './staffCash';
 
 export { createDailyCollectionsSnapshot } from './collectionsSummary';
+
+export {getCashDashboardMonth} from './cashDashboardTotals';

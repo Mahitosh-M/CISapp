@@ -1,0 +1,23 @@
+import test,{beforeEach,after} from 'node:test';import assert from 'node:assert/strict';import {initializeApp,deleteApp} from 'firebase-admin/app';import {getFirestore,Timestamp} from 'firebase-admin/firestore';import {readCashDashboardMonth} from './cashDashboardTotals';
+const enabled=Boolean(process.env.FIRESTORE_EMULATOR_HOST),app=initializeApp({projectId:'demo-cash-month'},'cash-month-test'),db=getFirestore(app);
+beforeEach(async()=>{if(!enabled)return;for(const name of ['users','payments','cashExpenses','shopTransfers','shopCash'])await db.recursiveDelete(db.collection(name));await db.doc('users/admin').set({active:true,role:'Admin'});await db.doc('users/staff').set({active:true,role:'Staff'});await db.doc('users/off').set({active:false,role:'Admin'});});after(()=>deleteApp(app));
+test('current-month totals use India boundaries, both stored date types, real cash and one consistent read', {skip:!enabled},async()=>{
+ await db.doc('shopCash/SHOP_A').set({availableBalance:500,totalCollections:99999,totalExpenses:88888,totalTransferredIn:77777,totalTransferredOut:66666});
+ const createdAt='2026-12-02T06:00:00Z';
+ await db.doc('payments/current').set({shopId:'SHOP_A',affectsShopCash:true,cashSyncedAmount:120,createdAt});
+ await db.doc('payments/boundary').set({shopId:'SHOP_A',affectsShopCash:true,cashSyncedAmount:30,createdAt:Timestamp.fromDate(new Date('2026-11-30T18:30:00Z'))});
+ await db.doc('payments/old').set({shopId:'SHOP_A',affectsShopCash:true,cashSyncedAmount:9000,createdAt:'2026-11-30T18:29:59Z'});
+ await db.doc('payments/advance').set({shopId:'SHOP_A',affectsShopCash:false,cashSyncedAmount:500,createdAt});
+ await db.doc('payments/foreign').set({shopId:'SHOP_S',affectsShopCash:true,cashSyncedAmount:800,createdAt});
+ await db.doc('cashExpenses/a').set({shopId:'SHOP_A',amount:20,createdAt:Timestamp.fromDate(new Date(createdAt))});
+ await db.doc('cashExpenses/b').set({shopId:'SHOP_A',amount:5,createdAt});
+ await db.doc('shopTransfers/t').set({fromShopId:'SHOP_A',toShopId:'SHOP_S',amount:40,createdAt:Timestamp.fromDate(new Date(createdAt))});
+ await db.doc('shopTransfers/in').set({fromShopId:'SHOP_S',toShopId:'SHOP_A',amount:7,createdAt});
+ const result=await readCashDashboardMonth('admin','SHOP_A',db,new Date('2026-12-04T00:00:00Z'));
+ assert.deepEqual(result,{month:'2026-12',shopId:'SHOP_A',totalCollections:150,totalExpenses:25,totalTransferredIn:7,totalTransferredOut:40});
+ assert.equal((await db.doc('shopCash/SHOP_A').get()).data()?.totalCollections,99999);
+ await db.doc('cashExpenses/a').update({amount:10});await db.doc('shopTransfers/t').delete();
+ const corrected=await readCashDashboardMonth('admin','SHOP_A',db,new Date('2026-12-04T00:00:00Z'));assert.equal(corrected.totalExpenses,15);assert.equal(corrected.totalTransferredOut,0);
+ const january=await readCashDashboardMonth('admin','SHOP_A',db,new Date('2026-12-31T18:30:00Z'));assert.equal(january.month,'2027-01');assert.equal(january.totalCollections,0);
+});
+test('month totals are Admin-only and reject invalid shops',{skip:!enabled},async()=>{await assert.rejects(readCashDashboardMonth(undefined,'SHOP_A',db));await assert.rejects(readCashDashboardMonth('staff','SHOP_A',db));await assert.rejects(readCashDashboardMonth('off','SHOP_A',db));await assert.rejects(readCashDashboardMonth('admin','OTHER',db));});

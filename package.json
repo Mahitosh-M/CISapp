@@ -10,7 +10,8 @@
     "test:firestore-rules": "npx -y firebase-tools@latest emulators:exec --only firestore \"npx vitest run src/services/firestorePcRules.test.ts\"",
     "preview": "vite preview",
     "android:sync": "npm run build && npx cap sync android",
-    "android:open": "npx cap open android"
+    "android:open": "npx cap open android",
+    "deploy:main": "node scripts/deploy-main.cjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.2",
