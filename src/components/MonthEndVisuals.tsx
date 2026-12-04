@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { Building2, Check, Landmark, Layers3, Package, ReceiptText, Store, TrendingUp, Wallet } from 'lucide-react';
-import type { ExpenseShop, ExpenseTotals } from '../utils/cashExpenseSummary';
+import { useState, type ReactNode } from 'react';
+import { Building2, Check, Landmark, Layers3, Package, ReceiptText, Store, Target, Clock3, TrendingUp, Wallet } from 'lucide-react';
+import { profitAfterCashExpenses, type ExpenseShop, type ExpenseTotals } from '../utils/cashExpenseSummary';
 import './monthEnd.css';
 export function ShopCloseMap({ scope, onChange }: { scope: ExpenseShop | 'overall'; onChange?: (scope: ExpenseShop | 'overall') => void }) {
   return <div className="close-shop-map" role="group" aria-label="Shop comparison map">{(['SHOP_A', 'overall', 'SHOP_S'] as const).map(id => <button type="button" key={id} className={`shop-selector shop-${id}`} aria-pressed={scope === id} onClick={() => onChange?.(id)} disabled={!onChange && scope !== id}>
@@ -9,28 +9,63 @@ export function ShopCloseMap({ scope, onChange }: { scope: ExpenseShop | 'overal
     <span>{id === 'SHOP_A' ? 'ASHOKA' : id === 'SHOP_S' ? 'SMPA' : 'Combined'}</span>
   </button>)}</div>;
 }
-export function MoneyFlowMap({ totals, gross, format }: { totals: ExpenseTotals; gross?: number; format: (n: number) => string }) {
+export function MoneyFlowMap({ totals, gross, sales, creditImpact = 0, format, children }: { totals: ExpenseTotals; gross?: number; sales?: number; creditImpact?: number; format: (n: number) => string; children?: ReactNode }) {
   const [selected, setSelected] = useState(0);
   const profit = gross !== undefined;
-  const net = (gross ?? totals.total) - totals.operating - totals.emi;
+  const net = profit ? profitAfterCashExpenses(gross!, totals, creditImpact).afterCreditCost : totals.total;
   const nodes = profit
-    ? [{ label: 'Gross profit', value: gross!, icon: TrendingUp, tone: 'gross' }, { label: 'Expenses', value: totals.operating, icon: ReceiptText, tone: 'expense' }, { label: 'EMI', value: totals.emi, icon: Landmark, tone: 'emi' }, { label: net < 0 ? 'Loss after EMI' : 'Profit left', value: net, icon: Wallet, tone: net < 0 ? 'loss' : 'net' }]
-    : [{ label: 'Operating', value: totals.operating, icon: ReceiptText, tone: 'expense' }, { label: 'EMI', value: totals.emi, icon: Landmark, tone: 'emi' }, { label: 'Purchases', value: totals.purchases, icon: Package, tone: 'gross' }, { label: 'Cash outflow', value: totals.total, icon: Wallet, tone: 'net' }];
-  const current = nodes[selected];
-  const max = Math.max(1, ...nodes.map(node => Math.abs(node.value)));
+    ? [...(sales !== undefined ? [{ label: 'Gross sales', value: sales, icon: TrendingUp, tone: 'gross', note: '' }] : []),
+      { label: 'Gross profit', value: gross!, icon: Package, tone: 'gross', note: 'Goods cost deducted' },
+      { label: 'Expenses', value: totals.operating, icon: ReceiptText, tone: 'expense', note: '' },
+      { label: 'EMI', value: totals.emi, icon: Landmark, tone: 'emi', note: '' },
+      { label: 'Credit impact', value: creditImpact, icon: Clock3, tone: 'credit', note: 'Estimated' },
+      { label: net < 0 ? 'Final loss' : 'Final profit', value: net, icon: Wallet, tone: net < 0 ? 'loss' : 'net', note: 'After credit estimate' }]
+    : [{ label: 'Operating', value: totals.operating, icon: ReceiptText, tone: 'expense', note: '' }, { label: 'EMI', value: totals.emi, icon: Landmark, tone: 'emi', note: '' }, { label: 'Purchases', value: totals.purchases, icon: Package, tone: 'gross', note: '' }, { label: 'Cash outflow', value: totals.total, icon: Wallet, tone: 'net', note: '' }];
+  const slices = nodes.map((node, index) => ({ ...node, index })).filter(node => profit
+    ? ['Expenses', 'EMI', 'Credit impact', 'Final profit'].includes(node.label)
+    : node.index < 3);
+  const total = slices.reduce((sum, slice) => sum + Math.max(0, slice.value), 0);
+  let offset = 0;
   return <div className="finance-overview">
-    <div className="finance-tiles" role="group" aria-label={profit ? 'Profit breakdown' : 'Expense breakdown'}>
-      {nodes.map(({label, value, icon: Icon, tone}, index) => <button type="button" key={label} className={`finance-tile tone-${tone}`} aria-pressed={selected === index} onClick={() => setSelected(index)}>
-        <span className="finance-tile-icon"><Icon size={17} strokeWidth={1.8} /></span><span className="finance-tile-label">{label}</span><strong>{format(value)}</strong>
+    <div className={`finance-tiles ${profit ? 'financial-steps' : ''}`} role="group" aria-label={profit ? 'Profit breakdown' : 'Expense breakdown'}>
+      {nodes.map(({label, value, icon: Icon, tone, note}, index) => <button type="button" key={label} className={`finance-tile tone-${tone}`} aria-pressed={selected === index} onClick={() => setSelected(index)}>
+        <span className="finance-step">{String(index + 1).padStart(2, '0')}</span><span className="finance-tile-icon"><Icon size={17} strokeWidth={1.8} /></span><span className="finance-tile-label">{label}</span><strong>{format(value)}</strong>{note && <small className="finance-tile-note">{note}</small>}
       </button>)}
     </div>
-    <section className="finance-comparison" aria-label={profit ? 'Gross profit compared with expenses and EMI' : 'Cash spending comparison'}>
-      <div className="finance-chart-heading"><h3>{profit ? 'Where gross profit goes' : 'Cash spending'}</h3><span>Same scale</span></div>
-      <p>{profit ? 'Gross profit minus expenses and EMI equals profit left. Purchases are already included in gross profit.' : 'Compare operating expenses, EMI, purchases and total cash outflow.'}</p>
-      {nodes.map(({label, value, tone}, index) => <button type="button" key={label} className={`finance-comparison-row tone-${tone}`} aria-pressed={selected === index} onClick={() => setSelected(index)}>
-        <span>{label}</span><span className="finance-bar-track"><i style={{width: `${Math.abs(value) / max * 100}%`}} /></span><strong>{format(value)}</strong>
-      </button>)}
-      <div className="finance-selection" aria-live="polite">{current.label}: {format(current.value)}</div>
+    {children}
+    <section className="finance-comparison" aria-label={profit ? 'Where gross profit goes' : 'Cash spending breakdown'}>
+      <div className="finance-chart-heading"><h3>{profit ? 'Where gross profit goes' : 'Cash spending'}</h3></div>
+      <div className="profit-donut-layout">
+        <div className="profit-donut-wrap">
+          <svg className="profit-donut" viewBox="0 0 100 100" role="img" aria-label={slices.map(slice => `${slice.label}: ${format(slice.value)}`).join('; ')}>
+            <circle cx="50" cy="50" r="40" className="donut-track" />
+            {slices.map(slice => {
+              const length = total > 0 ? Math.max(0, slice.value) / total * 100 : 0;
+              const start = offset; offset += length;
+              return <circle key={slice.label} cx="50" cy="50" r="40" pathLength="100" className={`donut-segment tone-${slice.tone}`} strokeDasharray={`${length} ${100 - length}`} strokeDashoffset={-start} />;
+            })}
+          </svg>
+          <div className={`profit-donut-center ${net < 0 ? 'tone-loss' : 'tone-net'}`}><small>{profit ? net < 0 ? 'Final loss' : 'Final profit' : 'Cash outflow'}</small><strong>{format(profit ? net : totals.total)}</strong></div>
+        </div>
+        <div className="profit-donut-legend">{slices.map(slice => <button type="button" key={slice.label} className={`tone-${slice.tone}`} aria-pressed={selected === slice.index} onClick={() => setSelected(slice.index)}><i /><span>{slice.label}</span><strong>{format(slice.value)}</strong></button>)}</div>
+      </div>
+      <p>{profit ? net < 0 ? 'Costs exceed gross profit. Credit impact is estimated; goods cost is already deducted.' : 'Goods cost is already deducted in gross profit. Credit impact is estimated.' : 'Operating expenses, EMI and purchases.'}</p>
     </section>
   </div>;
+}
+
+export function BreakevenConclusion({ sales, requiredSales, net, format }: { sales: number; requiredSales: number | null; net: number; format: (n: number) => string }) {
+  const gap = requiredSales === null ? null : requiredSales - sales;
+  const reached = gap !== null && gap <= 0;
+  const fraction = requiredSales === null ? null : requiredSales > 0 ? sales / requiredSales : 1;
+  const status = gap === null ? 'Target unavailable' : gap > 0 ? 'More sales needed' : gap < 0 ? 'Surplus sales' : 'Break-even reached';
+  return <section className={`business-position ${reached ? 'target-reached' : 'target-shortfall'}`} aria-label={`Sales performance; final profit after credit estimate: ${format(net)}`}>
+    <header><h3><Target size={16} />Sales performance</h3><span>{status}</span></header>
+    <div className="sales-target-caption"><span><TrendingUp size={13} />Achieved <strong>{format(sales)}</strong></span><span title="Break-even sales cover expenses, EMI and the estimated credit impact at the current gross profit margin."><Target size={13} />Required <strong>{requiredSales === null ? 'Unavailable' : format(requiredSales)}</strong></span></div>
+    <div className="sales-gap-value"><Target size={17} /><div><small>{status}</small><strong>{gap === null ? 'Unavailable' : format(Math.abs(gap))}</strong></div></div>
+    {fraction !== null ? <>
+      <div className="sales-target-bar" role="progressbar" aria-label="Sales achieved against break-even" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.min(1, Math.max(0, fraction)) * 100)} aria-valuetext={`${format(sales)} achieved; ${status.toLowerCase()}: ${format(Math.abs(gap!))}`}><i style={{width: `${Math.min(1, Math.max(0, fraction)) * 100}%`}} /></div>
+      <div className="sales-target-legend"><span><i />Achieved {Math.round(fraction * 100)}%</span><span>{reached ? 'Target covered' : `Remaining ${format(Math.max(0, gap!))}`}</span></div>
+    </> : <p className="sales-target-unavailable">A positive gross profit margin is needed to estimate required sales.</p>}
+  </section>;
 }
