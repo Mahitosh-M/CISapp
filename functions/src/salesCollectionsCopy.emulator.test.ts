@@ -33,6 +33,7 @@ test('Collections copy preserves staff work, confirms payments, and reads CISapp
   await source.doc('payments/p').set({ customerId: 'a', invoiceId: 'notdue', shopId: 'SHOP_S', date: '2026-12-01', amount: 100, cashDiscount: 50 });
   await sales.doc('callingCustomers/a').set({ followUpStatus: 'PROMISED', promiseDate: '2026-12-10', promiseAmount: 500, nextCallDate: '2026-12-10', notes: 'Keep this promise', revision: 4 });
   await sales.doc('callingOrderFollowUps/a').set({ dismissed: true, dismissedBy: 'staff', dismissedAt: Timestamp.now() });
+  await sales.doc('callingOrderFollowUps/b').set({ dismissed: false, eligible: false, contactStatus: 'UNREACHABLE', nextCallDate: '2026-12-03', lastContactBy: 'caller' });
   await sales.doc('callingCustomers/b').set({followUpStatus:'UNREACHABLE',nextCallDate:'2026-12-03',notes:'Called today'});
   await sales.doc('callingCustomers/removed').set({ active: true });
   const original = (await source.doc('customers/a').get()).data();
@@ -51,6 +52,9 @@ test('Collections copy preserves staff work, confirms payments, and reads CISapp
   assert.equal(a.lastPaymentDate, '2026-12-01');
   assert.equal(a.promiseAmount, 500); assert.equal(a.notes, 'Keep this promise'); assert.equal(a.revision, 4);
   assert.equal((await sales.doc('callingOrderFollowUps/a').get()).data()?.dismissed, true);
+  const heldOrder = (await sales.doc('callingOrderFollowUps/b').get()).data()!;
+  assert.equal(heldOrder.contactStatus, 'UNREACHABLE');
+  assert.equal(heldOrder.eligible, false);
   assert.equal((await sales.doc('callingCustomers/removed').get()).exists, false);
   assert.deepEqual((await source.doc('customers/a').get()).data(), original);
   const forbiddenSource = { runTransaction() { throw Error('CISapp must not be read'); } } as any;
@@ -67,6 +71,10 @@ test('Collections copy preserves staff work, confirms payments, and reads CISapp
   assert.equal((await sales.doc('callingCustomers/a').get()).exists, false);
   assert.equal((await sales.doc('callingCustomers/b').get()).data()?.followUpStatus, 'CALL');
   assert.equal((await sales.doc('callingCustomers/b').get()).data()?.nextCallDate, '0001-01-01');
+  const returnedOrder = (await sales.doc('callingOrderFollowUps/b').get()).data()!;
+  assert.equal(returnedOrder.contactStatus, 'CALL');
+  assert.equal(returnedOrder.eligible, true);
+  assert.equal(returnedOrder.lastContactBy, 'caller');
   assert.equal((await sales.doc('callingSyncState/current').get()).data()?.lastScheduledSlot, '2026-12-03T12');
   assert.equal(copiedCallRow(mapCustomerDoc('paid', { totalOutstandingAmount: 0 }), undefined, undefined, now.toISOString()), null);
 });

@@ -66,7 +66,10 @@ export async function copyCollectionsToSales(source: Firestore, sales: Firestore
         const [before, order] = await Promise.all([tx.get(ref), tx.get(orderRef)]);
         const row = copiedCallRow(c, data.balances.get(c.id), before.data(), data.asOf, data.today);
         if (row) tx.set(ref, row); else if (before.exists) tx.delete(ref);
-        tx.set(orderRef, { dismissed: false, dismissedBy: '', dismissedAt: null, ...order.data(), customerId: c.id, name: text(c.name || 'Unnamed customer', 180), phone: text(c.mobile, 40), area: text(c.area, 180), branchId: c.branchId, ...orderFollowUpProjection(data.lastOrders.get(c.id) || null, legacyByCustomer.get(c.id) || [], data.today), sourceAsOf: data.asOf });
+        const previousOrder = order.data();
+        const orderProjection = orderFollowUpProjection(data.lastOrders.get(c.id) || null, legacyByCustomer.get(c.id) || [], data.today);
+        const retryHeld = previousOrder?.contactStatus === 'UNREACHABLE' && previousOrder?.nextCallDate > data.today;
+        tx.set(orderRef, { dismissed: false, dismissedBy: '', dismissedAt: null, ...previousOrder, customerId: c.id, name: text(c.name || 'Unnamed customer', 180), phone: text(c.mobile, 40), area: text(c.area, 180), branchId: c.branchId, ...orderProjection, eligible: orderProjection.eligible && !retryHeld, contactStatus: retryHeld ? 'UNREACHABLE' : 'CALL', nextCallDate: retryHeld ? previousOrder.nextCallDate : FIRST_CALL_DATE, sourceAsOf: data.asOf });
       });
     }
     const ids = new Set(data.customers.map(c => c.id));

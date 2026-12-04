@@ -68,3 +68,5 @@
 .close-metrics > div { padding: 9px 10px; background: linear-gradient(145deg,#ffffff08,#ffffff02); border-color: #ffffff20; }
 .close-metrics strong { font-size: 18px; }
 @media(max-width:620px) { .finance-tiles { grid-template-columns: repeat(2,minmax(0,1fr)); } .finance-comparison-row { grid-template-columns: 80px minmax(20px,1fr) 98px; gap: 6px; } .close-shop-map .shop-selector { flex-direction: column; gap: 4px; padding: 7px 4px; font-size: 11px; } .shop-emblem { width: 28px; height: 28px; border-radius: 9px; } }
+.sales-target-metrics .sales-shortfall strong { color: #fcd34d; }
+.sales-target-metrics .sales-surplus strong { color: #6ee7b7; }
