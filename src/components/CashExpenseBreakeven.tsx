@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { getMonthlyCashExpenses } from '../services/monthlyCashExpenses';
 import { expenseTotalsForRange, profitAfterCashExpenses, type ExpenseCloseReport, type ExpenseShop } from '../utils/cashExpenseSummary';
 import { formatMoney } from '../utils/formatters';
-import { BreakevenConclusion, MoneyFlowMap, ShopCloseMap } from './MonthEndVisuals';
+import { BreakevenConclusion, MoneyFlowMap, MonthlyProfitChart, ShopCloseMap } from './MonthEndVisuals';
 interface MonthProfit { month: string; monthLabel: string; sales: number; grossProfit: number; lateCreditCost: number }
 export default function CashExpenseBreakeven({ months, from, to, scope, shared, onScopeChange }: { months: MonthProfit[]; from: string; to: string; scope: ExpenseShop | 'overall'; shared: boolean; onScopeChange?: (scope: ExpenseShop | 'overall') => void }) {
   const [report, setReport] = useState<ExpenseCloseReport>({ rows: [], pendingMonths: [] });
@@ -19,7 +19,7 @@ export default function CashExpenseBreakeven({ months, from, to, scope, shared, 
   const gross = chosen.reduce((sum, row) => sum + row.grossProfit, 0), sales = chosen.reduce((sum, row) => sum + row.sales, 0), credit = chosen.reduce((sum, row) => sum + row.lateCreditCost, 0);
   const profit = profitAfterCashExpenses(gross, totals, credit);
   const breakEvenSales = gross > 0 && sales > 0 ? (totals.operating + totals.emi + credit) / (gross / sales) : null;
-  const max = Math.max(1, ...closed.map(row => Math.abs(profitAfterCashExpenses(row.grossProfit, expenseTotalsForRange(report.rows.filter(s => s.month === row.month), from, to, scope), row.lateCreditCost).afterCreditCost)));
+  const monthlyProfit = closed.map(row => ({month: row.month, label: row.monthLabel, amount: profitAfterCashExpenses(row.grossProfit, expenseTotalsForRange(report.rows.filter(s => s.month === row.month), from, to, scope), row.lateCreditCost).afterCreditCost}));
   return <section className="month-end-report" aria-label="Break-even after Cashapp expenses">
     <header className="close-heading"><h2>Breakeven Analysis</h2></header>
     <ShopCloseMap scope={scope} onChange={onScopeChange} />
@@ -32,15 +32,7 @@ export default function CashExpenseBreakeven({ months, from, to, scope, shared, 
         <MoneyFlowMap totals={totals} gross={gross} sales={sales} creditImpact={credit} format={formatMoney}>
           <BreakevenConclusion sales={sales} requiredSales={breakEvenSales} net={profit.afterCreditCost} format={formatMoney} />
         </MoneyFlowMap>
-        {closed.length > 1 && <section className="profit-chart" aria-label="Monthly final profit after estimated credit impact">
-          <h3>Monthly final profit</h3>
-          <p><span className="profit-key">Green: profit</span> | <span className="loss-key">Red: loss</span> | Longer bars mean larger amounts. Select a month to view it.</p>
-          {closed.map(row => { const amount = profitAfterCashExpenses(row.grossProfit, expenseTotalsForRange(report.rows.filter(s => s.month === row.month), from, to, scope), row.lateCreditCost).afterCreditCost;
-            return <button type="button" key={row.month} className="profit-chart-row" aria-pressed={selected === row.month} onClick={() => setSelected(row.month)}>
-              <span>{row.monthLabel}</span><span className="profit-chart-track"><i className={amount < 0 ? 'loss' : 'profit'} style={{width: `${Math.abs(amount) / max * 100}%`}} /></span><strong className={amount < 0 ? 'loss-key' : 'profit-key'}>{amount < 0 ? 'Loss ' : 'Profit '}{formatMoney(Math.abs(amount))}</strong>
-            </button>;
-          })}
-        </section>}
+        <MonthlyProfitChart rows={monthlyProfit} selected={selected} onSelect={setSelected} format={formatMoney} />
       </>}
       <details className="financial-details"><summary>Monthly details</summary><div className="close-table"><table><thead><tr>{['Month','Sales','Gross profit','Expenses','EMI','Profit after expenses','Credit estimate','Final profit (est.)'].map(h => <th key={h}>{h}</th>)}</tr></thead><tbody>{months.map(row => { const snapshot = report.rows.find(s => s.month === row.month); if (!snapshot) return <tr key={row.month}><th>{row.monthLabel}</th><td colSpan={7}>Available after month-end</td></tr>; const expense = expenseTotalsForRange([snapshot], from, to, scope), result = profitAfterCashExpenses(row.grossProfit, expense, row.lateCreditCost); return <tr key={row.month}><th>{row.monthLabel}</th>{[row.sales,row.grossProfit,expense.operating,expense.emi,result.afterEmi,row.lateCreditCost,result.afterCreditCost].map((value,i) => <td key={i}>{formatMoney(value)}</td>)}</tr>; })}</tbody></table></div></details>
 

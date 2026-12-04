@@ -69,3 +69,24 @@ export function BreakevenConclusion({ sales, requiredSales, net, format }: { sal
     </> : <p className="sales-target-unavailable">A positive gross profit margin is needed to estimate required sales.</p>}
   </section>;
 }
+
+export function MonthlyProfitChart({ rows, selected, onSelect, format }: { rows: Array<{month: string; label: string; amount: number}>; selected: string; onSelect: (month: string) => void; format: (amount: number) => string }) {
+  const max = Math.max(1, ...rows.map(row => Math.abs(row.amount)));
+  return <section className="monthly-profit-chart" aria-label="Monthly profit against break-even">
+    <h3>Monthly profit vs break-even</h3>
+    <p><span className="profit-key">Green: above</span> · <span className="loss-key">Red: below</span> · Zero profit is break-even. Credit impact is estimated.</p>
+    <div className="monthly-profit-scroll" tabIndex={0} role="group" aria-label="Select a month; scroll to compare more months">
+      <div className="monthly-profit-columns">
+        {rows.map(row => {
+          const status = row.amount > 0 ? 'Above break-even' : row.amount < 0 ? 'Below break-even' : 'At break-even';
+          const tone = row.amount < 0 ? 'loss-key' : row.amount > 0 ? 'profit-key' : 'neutral-key';
+          return <button type="button" key={row.month} className="monthly-profit-column" aria-pressed={selected === row.month} aria-label={`${row.label}: ${format(row.amount)}, ${status}`} onClick={() => onSelect(row.month)}>
+            <strong className={tone}>{format(row.amount)}</strong>
+            <span className="monthly-profit-stage" aria-hidden="true"><i className={row.amount < 0 ? 'below' : 'above'} style={{height: `${Math.abs(row.amount) / max * 70}px`}} /><span className="monthly-profit-zero">0</span></span>
+            <span className="monthly-profit-month">{row.label}</span><span className={`monthly-profit-status ${tone}`}>{status}</span>
+          </button>;
+        })}
+      </div>
+    </div>
+  </section>;
+}

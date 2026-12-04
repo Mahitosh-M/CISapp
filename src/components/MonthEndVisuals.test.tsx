@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { BreakevenConclusion, MoneyFlowMap } from './MonthEndVisuals';
+import { BreakevenConclusion, MoneyFlowMap, MonthlyProfitChart } from './MonthEndVisuals';
 
 const format = (amount: number) => amount.toFixed(0);
 
@@ -54,4 +54,20 @@ describe('Profit conclusion and circular breakdown', () => {
     expect(html).toContain('-300');
     expect(html).not.toContain('stroke-dasharray="-');
   });
+  it('labels positive, negative and zero months around the break-even line', () => {
+    const html = renderToStaticMarkup(<MonthlyProfitChart rows={[
+      {month: '2026-09', label: 'Sep 2026', amount: 1000},
+      {month: '2026-10', label: 'Oct 2026', amount: -500},
+      {month: '2026-11', label: 'Nov 2026', amount: 0}
+    ]} selected="2026-10" onSelect={() => {}} format={format} />);
+    expect(html).toContain('Above break-even');
+    expect(html).toContain('Below break-even');
+    expect(html).toContain('At break-even');
+    expect(html).toContain('height:70px');
+    expect(html).toContain('height:35px');
+    expect(html).toContain('height:0px');
+    expect(html).toContain('aria-pressed="true"');
+    expect(html).not.toContain('height:-');
+  });
+
 });
