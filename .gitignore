@@ -45,3 +45,5 @@ firestore-credit-rules-audit.local.json
 **/*serviceAccount*.json
 **/credentials.json
 android/app/google-services.json
+
+.worktrees/
