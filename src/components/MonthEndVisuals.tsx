@@ -25,6 +25,7 @@ export function MoneyFlowMap({ totals, gross, sales, creditImpact = 0, format, c
     ? ['Expenses', 'EMI', 'Credit impact', 'Final profit'].includes(node.label)
     : node.index < 3);
   const total = slices.reduce((sum, slice) => sum + Math.max(0, slice.value), 0);
+  const share = (value: number) => `${total > 0 ? Number((Math.max(0, value) / total * 100).toFixed(1)) : 0}%`;
   let offset = 0;
   return <div className="finance-overview">
     <div className={`finance-tiles ${profit ? 'financial-steps' : ''}`} role="group" aria-label={profit ? 'Profit breakdown' : 'Expense breakdown'}>
@@ -37,7 +38,7 @@ export function MoneyFlowMap({ totals, gross, sales, creditImpact = 0, format, c
       <div className="finance-chart-heading"><h3>{profit ? 'Where gross profit goes' : 'Cash spending'}</h3></div>
       <div className="profit-donut-layout">
         <div className="profit-donut-wrap">
-          <svg className="profit-donut" viewBox="0 0 100 100" role="img" aria-label={slices.map(slice => `${slice.label}: ${format(slice.value)}`).join('; ')}>
+          <svg className="profit-donut" viewBox="0 0 100 100" role="img" aria-label={slices.map(slice => `${slice.label}: ${share(slice.value)}`).join('; ')}>
             <circle cx="50" cy="50" r="40" className="donut-track" />
             {slices.map(slice => {
               const length = total > 0 ? Math.max(0, slice.value) / total * 100 : 0;
@@ -45,11 +46,11 @@ export function MoneyFlowMap({ totals, gross, sales, creditImpact = 0, format, c
               return <circle key={slice.label} cx="50" cy="50" r="40" pathLength="100" className={`donut-segment tone-${slice.tone}`} strokeDasharray={`${length} ${100 - length}`} strokeDashoffset={-start} />;
             })}
           </svg>
-          <div className={`profit-donut-center ${net < 0 ? 'tone-loss' : 'tone-net'}`}><small>{profit ? net < 0 ? 'Final loss' : 'Final profit' : 'Cash outflow'}</small><strong>{format(profit ? net : totals.total)}</strong></div>
+          <div className="profit-donut-center"><Wallet size={20} aria-hidden="true" /><small>{total === 0 ? 'No amounts yet' : profit && net >= 0 ? 'Gross profit split' : 'Cost split'}</small></div>
         </div>
-        <div className="profit-donut-legend">{slices.map(slice => <button type="button" key={slice.label} className={`tone-${slice.tone}`} aria-pressed={selected === slice.index} onClick={() => setSelected(slice.index)}><i /><span>{slice.label}</span><strong>{format(slice.value)}</strong></button>)}</div>
+        <div className="profit-donut-legend">{slices.map(slice => <button type="button" key={slice.label} className={`tone-${slice.tone}`} aria-pressed={selected === slice.index} onClick={() => setSelected(slice.index)}><i /><span>{slice.label}</span><strong>{share(slice.value)}</strong></button>)}</div>
       </div>
-      <p>{profit ? net < 0 ? 'Costs exceed gross profit. Credit impact is estimated; goods cost is already deducted.' : 'Goods cost is already deducted in gross profit. Credit impact is estimated.' : 'Operating expenses, EMI and purchases.'}</p>
+      <p>{profit ? net < 0 ? 'Share of total costs. Costs exceed gross profit; credit impact is estimated.' : 'Share of gross profit. Goods cost is already deducted; credit impact is estimated.' : 'Share of total cash spending.'}</p>
     </section>
   </div>;
 }

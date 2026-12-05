@@ -7,8 +7,12 @@ const format = (amount: number) => amount.toFixed(0);
 describe('Profit conclusion and circular breakdown', () => {
   it('keeps purchases out of a second profit deduction and renders a circular breakdown', () => {
     const html = renderToStaticMarkup(<MoneyFlowMap gross={3000} totals={{operating: 1200, emi: 500, purchases: 8000, total: 9700, count: 3}} format={format} />);
-    expect(html).toContain('Final profit: 1300');
-    expect(html).toContain('Goods cost is already deducted in gross profit');
+    expect(html).toContain('>1300</strong>');
+    const chart = html.slice(html.indexOf('<section class="finance-comparison"'));
+    expect(chart).not.toContain('1300');
+    expect(chart).toContain('Final profit: 43.3%');
+    expect(chart).toContain('Expenses: 40%');
+    expect(chart).toContain('Goods cost is already deducted');
     expect(html).toContain('stroke-dasharray');
     expect(html).not.toContain('finance-bar-track');
   });
@@ -19,7 +23,7 @@ describe('Profit conclusion and circular breakdown', () => {
     const positions = labels.map(label => html.indexOf(`finance-tile-label">${label}`));
     expect(positions.every(position => position >= 0)).toBe(true);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
-    expect(html).toContain('Final profit: 1200');
+    expect(html).toContain('>1200</strong>');
     expect(html.indexOf('finance-tile-label')).toBeLessThan(html.indexOf('profit-donut'));
   });
 
