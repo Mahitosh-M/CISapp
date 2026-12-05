@@ -14,17 +14,18 @@ interface SectionTileNavProps<T extends string> {
   activeId: T | null;
   onSelect: (id: T) => void;
   singleRow?: boolean;
+  compact?: boolean;
 }
 
-const SectionTileNav = <T extends string>({ items, activeId, onSelect, singleRow = false }: SectionTileNavProps<T>) => {
+const SectionTileNav = <T extends string>({ items, activeId, onSelect, singleRow = false, compact = false }: SectionTileNavProps<T>) => {
   const { userProfile } = useAuth();
   const isMobile = useIsMobile();
-  const stackForAdminMobile = isMobile && userProfile?.role === 'Admin';
+  const stackForAdminMobile = isMobile && userProfile?.role === 'Admin' && !compact;
   const keepSingleRow = !isMobile || singleRow;
   const tileStyle: CSSProperties = {
-    width: 'min(100%, 190px)',
-    minHeight: 62,
-    padding: '9px 12px',
+    width: `min(100%, ${compact ? 145 : 190}px)`,
+    minHeight: compact ? 52 : 62,
+    padding: compact ? '7px 9px' : '9px 12px',
     borderRadius: 8,
     border: '1px solid var(--role-card-border)',
     color: '#FFFFFF',
@@ -33,7 +34,8 @@ const SectionTileNav = <T extends string>({ items, activeId, onSelect, singleRow
     alignItems: 'center',
     gap: 9,
     cursor: 'pointer',
-    textAlign: 'left',
+    textAlign: compact ? 'center' : 'left',
+    fontSize: compact ? 12 : undefined,
     fontWeight: 900,
     lineHeight: 1.2,
     letterSpacing: 0
@@ -47,7 +49,7 @@ const SectionTileNav = <T extends string>({ items, activeId, onSelect, singleRow
         flexWrap: stackForAdminMobile || keepSingleRow ? 'nowrap' : 'wrap',
         alignItems: stackForAdminMobile ? 'flex-start' : 'stretch',
         gap: 10,
-        marginBottom: 20,
+        marginBottom: compact ? 12 : 20,
         overflowX: !stackForAdminMobile && keepSingleRow ? 'auto' : 'visible',
         paddingBottom: !stackForAdminMobile && keepSingleRow ? 4 : 0
       }}
@@ -63,7 +65,7 @@ const SectionTileNav = <T extends string>({ items, activeId, onSelect, singleRow
             aria-pressed={isActive}
             style={{
               ...tileStyle,
-              flex: !stackForAdminMobile && keepSingleRow ? '0 0 190px' : undefined,
+              flex: !stackForAdminMobile && keepSingleRow ? `0 0 ${compact ? 145 : 190}px` : undefined,
               background: isActive
                 ? 'linear-gradient(135deg, #11185A 0%, #111827 100%)'
                 : 'var(--role-card-background)',

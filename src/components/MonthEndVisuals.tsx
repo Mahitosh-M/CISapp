@@ -60,7 +60,7 @@ export function BreakevenConclusion({ sales, requiredSales, net, format }: { sal
   const reached = gap !== null && gap <= 0;
   const fraction = requiredSales === null ? null : requiredSales > 0 ? sales / requiredSales : 1;
   const status = gap === null ? 'Target unavailable' : gap > 0 ? 'More sales needed' : gap < 0 ? 'Surplus sales' : 'Break-even reached';
-  return <section className={`business-position ${reached ? 'target-reached' : 'target-shortfall'}`} aria-label={`Sales performance; final profit after credit estimate: ${format(net)}`}>
+  return <section className={`business-position ${gap === null ? 'target-unavailable' : reached ? 'target-reached' : 'target-shortfall'}`} aria-label={`Sales performance; final profit after credit estimate: ${format(net)}`}>
     <header><h3><Target size={16} />Sales performance</h3><span>{status}</span></header>
     <div className="sales-target-caption"><span><TrendingUp size={13} />Achieved <strong>{format(sales)}</strong></span><span title="Break-even sales cover expenses, EMI and the estimated credit impact at the current gross profit margin."><Target size={13} />Required <strong>{requiredSales === null ? 'Unavailable' : format(requiredSales)}</strong></span></div>
     <div className="sales-gap-value"><Target size={17} /><div><small>{status}</small><strong>{gap === null ? 'Unavailable' : format(Math.abs(gap))}</strong></div></div>

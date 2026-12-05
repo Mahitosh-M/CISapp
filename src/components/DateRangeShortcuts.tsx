@@ -42,6 +42,7 @@ const DateRangeShortcuts = ({ onSelect, selectedRange }: DateRangeShortcutsProps
           <button
             key={shortcut.key}
             type="button"
+            aria-pressed={isSelected}
             style={{
               ...baseButtonStyle,
               background: isSelected ? 'linear-gradient(135deg, #11185A 0%, #1E2961 45%, #4C1D95 100%)' : '#F8F9FB',
