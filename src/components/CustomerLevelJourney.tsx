@@ -16,8 +16,8 @@ const stateText = { current: 'Your level', included: 'Included', next: 'Next lev
 
 export function PartnerLevelSteps({ level, journey }: { level: PartnerLevelTile; journey: PartnerLevelJourney }) {
   const pending = [
-    !level.startingLevel && !level.purchaseMet
-      ? { key: 'purchase', icon: ShoppingBag, text: `Buy ${amount(level.remaining)} more before this month ends.` }
+    !level.startingLevel && !level.monthEndPurchaseMet
+      ? { key: 'purchase', icon: ShoppingBag, text: `Buy ${amount(level.monthEndRemaining)} more by ${formatDate(journey.monthEnd)}.` }
       : undefined,
     journey.dueToday > 0
       ? { key: 'due-today', icon: Clock3, text: `Pay ${amount(journey.dueToday)} today.` }
@@ -114,13 +114,13 @@ export default function CustomerLevelJourney({ journey, loading, onRefresh, hide
               <div className="partner-level-card-top"><span className="partner-level-icon"><Icon size={27} aria-hidden="true" /></span><span className="partner-level-status">{stateText[level.state]}</span></div>
               <h3>{level.name}</h3>
               <div className="partner-target">
-                <span>{level.startingLevel ? 'START HERE' : level.purchaseMet ? "THIS MONTH'S TARGET" : 'BUY MORE THIS MONTH'}</span>
-                <strong className={level.purchaseMet ? 'partner-target-completed' : undefined}>{level.purchaseMet ? 'COMPLETED' : amount(level.remaining)}</strong>
+                <span>{level.startingLevel ? 'START HERE' : level.monthEndPurchaseMet ? 'MONTH-END PURCHASE GOAL' : `BUY BY ${formatDate(journey.monthEnd)}`}</span>
+                <strong className={level.monthEndPurchaseMet ? 'partner-target-completed' : undefined}>{level.monthEndPurchaseMet ? 'COMPLETED' : amount(level.monthEndRemaining)}</strong>
               </div>
               <div className="partner-purchase-progress">
-                <div className="partner-progress-label"><span>{level.startingLevel ? 'No minimum purchase' : 'This month’s progress'}</span><strong>{level.startingLevel ? '—' : `${level.progress}%`}</strong></div>
-                <div className="partner-progress-track" role={level.startingLevel ? undefined : 'progressbar'} aria-hidden={level.startingLevel || undefined} aria-label={`${level.name} purchase progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={level.progress} aria-valuetext={`${amount(journey.thisMonthPurchases)} purchased this month; ${amount(level.remaining)} still needed`}>
-                  <span style={{ width: `${level.progress}%` }} />
+                <div className="partner-progress-label"><span>{level.startingLevel ? 'No minimum purchase' : 'Progress for month-end review'}</span><strong>{level.startingLevel ? '—' : `${level.monthEndProgress}%`}</strong></div>
+                <div className="partner-progress-track" role={level.startingLevel ? undefined : 'progressbar'} aria-hidden={level.startingLevel || undefined} aria-label={`${level.name} month-end purchase progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={level.monthEndProgress} aria-valuetext={`${amount(journey.purchasesCountedAtMonthEnd)} will count at month end; ${amount(level.monthEndRemaining)} still needed`}>
+                  <span style={{ width: `${level.monthEndProgress}%` }} />
                 </div>
               </div>
               <div className="partner-purchase-slot">
@@ -131,8 +131,8 @@ export default function CustomerLevelJourney({ journey, loading, onRefresh, hide
                     <p>{level.upgradeReasons[0]}</p>
                   </div>
                 ) : <dl className="partner-purchase-amounts">
-                  <div className="partner-bought"><dt>Bought this month</dt><dd>{amount(journey.thisMonthPurchases)}</dd></div>
-                  <div className="partner-month-target"><dt>This month’s target</dt><dd>{level.startingLevel ? 'No minimum' : amount(level.monthlyTarget)}</dd></div>
+                  <div className="partner-bought"><dt>Will count at month end</dt><dd>{amount(journey.purchasesCountedAtMonthEnd)}</dd></div>
+                  <div className="partner-month-target"><dt>Buy before {formatDate(journey.monthEnd)}</dt><dd>{level.startingLevel ? 'No minimum' : level.monthEndPurchaseMet ? 'Completed' : amount(level.monthEndRemaining)}</dd></div>
                 </dl>}
               </div>
               <div className="partner-card-payment">{journey.dueNow > 0 ? <><Wallet size={15} aria-hidden="true" />{amount(journey.dueNow)} due now</> : <><CheckCircle2 size={15} aria-hidden="true" />{journey.undatedBalance > 0 ? 'Check your payment dates' : 'Pay future bills on time'}</>}</div>

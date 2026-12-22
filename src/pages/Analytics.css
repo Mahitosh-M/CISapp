@@ -1,0 +1,40 @@
+.analytics-page { min-width: 0; color: #f8fafc; --analytics-border: rgba(255,255,255,.16); }
+.analytics-page *, .analytics-page *::before, .analytics-page *::after { box-sizing: border-box; }
+.analytics-page .analytics-panel { min-width: 0; border-radius: 13px; }
+.analytics-panel > div:first-child { text-align: center; }
+.analytics-metric-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,150px),1fr)); gap: 8px; margin-bottom: 12px; }
+.analytics-tone-blue { --metric-color: #7dd3fc; --metric-tint: #38bdf818; }
+.analytics-tone-green { --metric-color: #6ee7b7; --metric-tint: #34d39918; }
+.analytics-tone-red { --metric-color: #fda4af; --metric-tint: #fb718518; }
+.analytics-tone-gold { --metric-color: #fcd34d; --metric-tint: #fbbf2418; }
+.analytics-tone-purple { --metric-color: #c4b5fd; --metric-tint: #a78bfa18; }
+.analytics-metric { display: grid; grid-template-columns: 26px minmax(0,auto); justify-content: center; justify-items: center; align-content: center; align-items: center; gap: 5px; min-width: 0; margin: 0; padding: 10px 8px; background: linear-gradient(145deg,var(--metric-tint),#ffffff03); border: 1px solid var(--analytics-border,#ffffff25); border-radius: 12px; color: #f8fafc; text-align: center; box-shadow: inset 0 1px 0 #ffffff09; }
+.analytics-metric-icon { display: grid; place-items: center; width: 26px; height: 26px; color: var(--metric-color); background: var(--metric-tint); border-radius: 8px; }
+.analytics-metric-label { color: #f8fafc; font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; font-weight: 700; }
+.analytics-metric-value { grid-column: 1/-1; width: 100%; color: var(--metric-color); font-size: clamp(18px,2vw,23px); font-weight: 900; line-height: 1.3; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.analytics-page td:not(:first-child), .analytics-page .finance-tile strong, .analytics-page .sales-gap-value strong, .analytics-page .sales-target-caption strong { font-weight: 900; font-variant-numeric: tabular-nums; }
+.analytics-metric-detail { grid-column: 1/-1; color: #e2e8f0; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.analytics-page input, .analytics-page select { max-width: 100%; min-width: 0; font-size: 14px; }
+.analytics-page button { line-height: 1.4; }
+.analytics-page button:focus-visible, .analytics-page summary:focus-visible { outline: 2px solid #f6c85f; outline-offset: 3px; }
+.analytics-audience { margin-inline: auto; }
+.analytics-page .analytics-filters label { display: grid; gap: 3px; min-width: 0; color: #f8fafc; font-size: 12px; }
+.analytics-date-shortcuts { width: 100%; }
+.analytics-date-shortcuts button { background: #ffffff0a!important; border: 1px solid #ffffff25!important; color: #f8fafc!important; padding: 7px 9px!important; font-size: 12px; }
+.analytics-date-shortcuts button[aria-pressed=true] { color: #fde68a!important; border-color: #d4af3788!important; background: #d4af3715!important; }
+.analytics-page .analytics-briefing-item { display: flex; align-items: flex-start; gap: 8px; color: #f8fafc; font-size: 13px; line-height: 1.5; }
+.analytics-chart-legend { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 7px; color: #e2e8f0; font-size: 12px; }
+.analytics-chart-legend span { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+.analytics-chart-legend i { width: 8px; height: 8px; flex-shrink: 0; border-radius: 2px; }
+.analytics-page .recharts-text { fill: #e2e8f0; }
+.analytics-page table { font-size: 12px; }
+.analytics-page th, .analytics-page td { line-height: 1.4; }
+.analytics-page .sales-collection-donut { background: #07132855; border-radius: 12px; padding: 10px; box-shadow: none; }
+.analytics-page .sales-collection-center strong { font-size: clamp(22px,3vw,30px); }
+@media(max-width:600px) {
+  .analytics-metric-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; }
+  .analytics-metric-grid > .analytics-metric:last-child:nth-child(odd) { grid-column: 1/-1; }
+  .analytics-metric-value { font-size: 19px; }
+  .analytics-page .analytics-filters label { flex: 1 1 120px; }
+  .analytics-date-shortcuts button { flex: 1 1 95px; }
+}

@@ -60,6 +60,62 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Admin Analytics customer type selection', () => {
+  it('uses complete monthly atomic totals for overview and loads shop charts only when requested', async () => {
+    render(<Analytics />); await loaded(); click('Performance Overview');
+    expect(metric('Sales')).toContain('Rs. 99,999');
+    expect(metric('Profit')).toContain('Rs. 9,999');
+    expect(metric('Collection-to-Sales')).toContain('Rs. 999');
+    expect(reads.invoices).not.toHaveBeenCalled();
+    expect(reads.payments).not.toHaveBeenCalled();
+    expect(reads.count).not.toHaveBeenCalled();
+    click('Shop comparison');
+    await screen.findByText('Sales Contribution by Shop');
+    expect(metric('Sales')).toContain('Rs. 3,800');
+    expect(reads.invoices).toHaveBeenCalledTimes(1);
+    expect(reads.payments).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([{snapshots:[]}, {snapshots:[{id:'2026-11',month:'2026-11',totalSales:99999,totalProfit:9999,paymentsReceived:999,invoiceCount:99,needsBackfill:true}]}])('falls back to records when monthly totals are missing or incomplete', async ({snapshots}) => {
+    reads.snapshots.mockResolvedValue(snapshots);
+    render(<Analytics />); await loaded();
+    expect(reads.invoices).not.toHaveBeenCalled();
+    click('Performance Overview');
+    await waitFor(() => expect(metric('Sales')).toContain('Rs. 3,800'));
+    expect(reads.invoices).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses exact records for a partial month rather than displaying a full monthly total', async () => {
+    render(<Analytics />); await loaded(); click('Performance Overview');
+    fireEvent.change(screen.getByLabelText('From Date'), {target:{value:'2026-11-02'}});
+    await loaded();
+    fireEvent.change(screen.getByLabelText('To Date'), {target:{value:'2026-11-04'}});
+    await loaded();
+    expect(reads.invoices).not.toHaveBeenCalled();
+    expect(metric('Sales')).toContain('Rs. 99,999');
+    click('Apply Filter');
+    await waitFor(() => expect(metric('Sales')).toContain('Rs. 3,800'));
+    expect(metric('Collection-to-Sales')).toContain('Rs. 0');
+    expect(reads.invoices).toHaveBeenCalledWith({fromDate:'2026-11-02',toDate:'2026-11-04'});
+  });
+  it('shows invoice sales contribution and keeps section navigation usable without repeated reads', async () => {
+    render(<Analytics />); await loaded();
+    click('Customer'); await loaded(); click('Performance Overview');
+    await waitFor(() => expect(metric('Sales')).toContain('Rs. 1,500'));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'SHOP_A' } });
+    expect(metric('Sales Contribution')).toContain('67%');
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'overall' } });
+    click('Customer Contribution');
+    const table = screen.getByRole('table');
+    const rows = within(table).getAllByRole('row');
+    expect(rows[1].textContent).toContain('Rs. 1,000');
+    expect(rows[1].textContent).toContain('67%');
+    click('Business Insights');
+    expect(metric('Customer Activity')).toContain('2 of 2 customers bought');
+    click('Analyst Briefing');
+    expect(screen.getByText('Business Analyst Briefing')).toBeTruthy();
+    expect(reads.invoices).toHaveBeenCalledTimes(1);
+    expect(reads.payments).toHaveBeenCalledTimes(1);
+  });
   it('defaults to Both and filters sales, receipts, legacy customers, and shop views without repeated reads', async () => {
     render(<Analytics />); await loaded();
     expect(screen.getByRole('button',{name:'Both'}).getAttribute('aria-pressed')).toBe('true');
@@ -89,6 +145,7 @@ describe('Admin Analytics customer type selection', () => {
   it('filters monthly breakeven, collection history, capital exposure, and activity counts using the same group', async () => {
     render(<Analytics />); await loaded();
     click('Medical'); await loaded(); click('Breakeven Analysis');
+    fireEvent.click(await screen.findByText('Monthly details'));
     const table = await screen.findByRole('table');
     await waitFor(() => expect(within(table).getAllByRole('row')[1].textContent).toContain('Rs. 2,000'));
     expect(table.textContent).not.toContain('99,999');
@@ -110,15 +167,16 @@ describe('Admin Analytics customer type selection', () => {
     click('Medical'); click('Business Insights');
     expect(metric('Customer Activity')).toContain('1 of 2 customers bought');
     expect(reads.customers).toHaveBeenCalledTimes(1);
-    expect(reads.invoices).toHaveBeenCalledTimes(2);
-    expect(reads.payments).toHaveBeenCalledTimes(2);
+    expect(reads.invoices).toHaveBeenCalledTimes(1);
+    expect(reads.payments).toHaveBeenCalledTimes(1);
   });
 
   it('does not substitute fixed business costs before the month-end expense close', async () => {
     reads.expenses.mockResolvedValue({rows: [], pendingMonths:['2026-11']});
     render(<Analytics />); await loaded(); click('Breakeven Analysis');
-    await screen.findByText('Month-end close pending');
-    expect(screen.getByRole('table').textContent).toContain('Not closed');
+    await screen.findByText(/Results available after month-end/);
+    fireEvent.click(screen.getByText('Monthly details'));
+    expect(screen.getByRole('table').textContent).toContain('Available after month-end');
     expect(screen.queryByText('Profit after expenses', {exact:true})?.tagName).toBe('TH');
     expect(screen.queryByText('Fixed cost not set')).toBeNull();
     expect(reads.expenses).toHaveBeenCalledTimes(1);
@@ -127,7 +185,8 @@ describe('Admin Analytics customer type selection', () => {
   it('returns to Both while group details are still loading without leaving the page stuck', async () => {
     let finishInvoices!: (rows: Invoice[]) => void;
     reads.invoices.mockImplementationOnce(() => new Promise<Invoice[]>(resolve => { finishInvoices = resolve; }));
-    render(<Analytics />); await loaded(); click('Customer');
+    render(<Analytics />); await loaded(); click('Customer'); await loaded(); click('Performance Overview');
+    await waitFor(() => expect(finishInvoices).toBeTypeOf('function'));
     expect(screen.getByRole('status').textContent).toContain('Loading');
     click('Both'); await loaded();
     finishInvoices(invoices);

@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts';
 import { formatMoney } from '../utils/formatters';
 import './SalesCollectionDonut.css';
+import AnalyticsMetric from './AnalyticsMetric';
 
 type SliceKey = 'collected' | 'outstanding' | 'discounts';
 interface Props {
@@ -24,7 +25,7 @@ const SalesCollectionDonut = ({ sales, collected, outstanding, discounts }: Prop
   const percent = (value: number) => sales > 0 ? `${(value / sales * 100).toFixed(1)}%` : '0.0%';
 
   return <div className="sales-collection-donut">
-    <div className="sales-collection-total"><span>ACTUAL SALES</span><strong>{formatMoney(sales)}</strong><span className="sales-collection-total-note">100% of the selected period</span></div>
+    <AnalyticsMetric label="Actual sales" value={formatMoney(sales)} detail="Selected invoice cohort" />
     {sales <= 0 ? <div className="sales-collection-empty">No sales for the selected dates and shop.</div> : <>
       <div className="sales-collection-chart" onMouseLeave={() => setHovered(null)}>
         <div className="sales-collection-halo" />
@@ -40,9 +41,9 @@ const SalesCollectionDonut = ({ sales, collected, outstanding, discounts }: Prop
         <div className="sales-collection-center" aria-live="polite" style={{ color: active?.color ?? '#55E6AB' }}>
           <strong>{percent(active?.value ?? collected)}</strong>
           <span>{active?.name ?? 'Collected'}</span>
-          <small>{formatMoney(active?.value ?? collected)}</small>
         </div>
       </div>
+      <div className="analytics-chart-legend">{rows.map(row => <span key={row.key}><i style={{background: row.color}} />{row.name}: {percent(row.value)}</span>)}</div>
 
     </>}
   </div>;

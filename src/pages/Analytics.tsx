@@ -1,3 +1,5 @@
+import AnalyticsMetric from '../components/AnalyticsMetric';
+import './Analytics.css';
 import CashExpenseBreakeven from '../components/CashExpenseBreakeven';
 import {invoiceReceivableAmount} from '../utils/invoiceCharges';
 import SalesCollectionDonut from '../components/SalesCollectionDonut';
@@ -139,13 +141,6 @@ const getCollectionTrendMonths = (toDate: string, count = 6) => {
   });
 };
 
-const getSignalColor = (tone: 'good' | 'watch' | 'risk') => {
-  if (tone === 'good') return '#1B7F3A';
-  if (tone === 'watch') return '#B7791F';
-  return '#B42318';
-};
-
-
 const chartTooltipStyle: CSSProperties = {
   background: 'linear-gradient(145deg, rgba(19, 28, 78, 0.98), rgba(10, 16, 50, 0.98))',
   border: '1px solid rgba(246, 200, 95, 0.48)',
@@ -170,6 +165,7 @@ const Analytics = () => {
   const [activeToDate, setActiveToDate] = useState(defaultRange.toDate);
   const [contributionGroup, setContributionGroup] = useState<ContributionGroup>('top5');
   const [activeSection, setActiveSection] = useState<AnalyticsSection | null>(null);
+  const [showShopComparison, setShowShopComparison] = useState(false);
   const [analyticsScope, setAnalyticsScope] = useState<AnalyticsShopScope>('overall');
   const [customerTypeScope, setCustomerTypeScope] = useState<CustomerTypeScope>('both');
   const [customers, setCustomers] = useState<Customer[] | null>(null);
@@ -251,20 +247,26 @@ const Analytics = () => {
     return () => { active = false; };
   }, [activeFromDate, activeRangeKey, activeToDate]);
 
-  const needsDetailedData = !completeMonthRange
+  const needsDetailedData = activeSection !== null && (!completeMonthRange
     || !monthlySnapshotsReady
     || analyticsScope !== 'overall'
     || needsCustomerTypes
-    || Boolean(activeSection && ['overview', 'contribution', 'insights', 'briefing'].includes(activeSection));
+    || ['contribution', 'insights', 'briefing'].includes(activeSection)
+    || (activeSection === 'overview' && showShopComparison));
+  const needsCollectionHistory = ['collection', 'capital', 'breakeven'].includes(activeSection ?? '');
   useEffect(() => {
     if (snapshotRangeLoaded !== activeRangeKey) return;
     if (!needsDetailedData || detailedDataLoaded) { setLoading(false); return; }
+    // These sections already fetch the complete history. Reuse it for the selected
+    // period instead of also querying the same invoices and payments by range.
+    if (needsCollectionHistory && collectionHistoryKey !== activeToDate) { setLoading(false); return; }
     let active = true;
     setLoading(true);
+    const historyAvailable = collectionHistoryKey === activeToDate;
     Promise.all([
       getCustomerCount(),
-      getInvoices({ fromDate: activeFromDate, toDate: activeToDate }),
-      getPayments({ fromDate: activeFromDate, toDate: activeToDate })
+      historyAvailable ? Promise.resolve(allCollectionInvoices.filter(row => isDateInRange(row.date, activeFromDate, activeToDate))) : getInvoices({ fromDate: activeFromDate, toDate: activeToDate }),
+      historyAvailable ? Promise.resolve(allCollectionPayments.filter(row => isDateInRange(row.date, activeFromDate, activeToDate))) : getPayments({ fromDate: activeFromDate, toDate: activeToDate })
     ])
       .then(([totalCustomers, invoiceRows, paymentRows]) => {
         if (!active) return;
@@ -276,9 +278,8 @@ const Analytics = () => {
       })
       .catch((err) => { if (active) { setError(err instanceof Error ? err.message : 'Unable to load detailed analytics.'); setLoading(false); } });
     return () => { active = false; };
-  }, [activeFromDate, activeRangeKey, activeToDate, detailedDataLoaded, needsDetailedData, snapshotRangeLoaded]);
+  }, [activeFromDate, activeRangeKey, activeToDate, allCollectionInvoices, allCollectionPayments, collectionHistoryKey, detailedDataLoaded, needsCollectionHistory, needsDetailedData, snapshotRangeLoaded]);
 
-  const needsCollectionHistory = ['collection', 'capital', 'breakeven'].includes(activeSection ?? '');
   useEffect(() => {
     if (!needsCollectionHistory || collectionHistoryKey === activeToDate) return;
     let active = true;
@@ -404,7 +405,7 @@ const Analytics = () => {
   const invoiceIds = useMemo(() => new Set(filteredInvoices.map((invoice) => invoice.id)), [filteredInvoices]);
 
   const analysis = useMemo(() => {
-    if (analyticsScope === 'overall' && !needsCustomerTypes && !detailedDataLoaded && completeMonthRange) {
+    if (analyticsScope === 'overall' && !needsCustomerTypes && !detailedDataLoaded && completeMonthRange && monthlySnapshotsReady) {
       const sales = monthlySnapshots.reduce((sum, row) => sum + row.totalSales, 0);
       const profit = monthlySnapshots.reduce((sum, row) => sum + row.totalProfit, 0);
       const collected = monthlySnapshots.reduce((sum, row) => sum + row.paymentsReceived, 0);
@@ -485,7 +486,7 @@ const Analytics = () => {
       negativeProfitCount: negativeProfitInvoices.length,
       negativeProfitAmount: negativeProfitInvoices.reduce((sum, invoice) => sum + Math.abs(invoice.totalProfit), 0)
     };
-  }, [allocatedFixedCost, analyticsScope, capitalImpact.capitalCost, completeMonthRange, customerCount, detailedDataLoaded, filteredInvoices, filteredPayments, invoiceIds, monthlySnapshots, needsCustomerTypes]);
+  }, [allocatedFixedCost, analyticsScope, capitalImpact.capitalCost, completeMonthRange, customerCount, detailedDataLoaded, filteredInvoices, filteredPayments, invoiceIds, monthlySnapshots, monthlySnapshotsReady, needsCustomerTypes]);
 
   const customerAnalysis = useMemo(() => {
     const rows = new Map<string, { customer: string; sales: number; profit: number; invoices: number }>();
@@ -726,27 +727,27 @@ const Analytics = () => {
 
   const handleFromDateChange = (value: string) => {
     setFromDate(value);
-    setActiveFromDate(value);
   };
 
   const handleToDateChange = (value: string) => {
     setToDate(value);
-    setActiveToDate(value);
   };
 
   const cardStyle: CSSProperties = {
     background: 'var(--role-card-background)',
-    borderRadius: 12,
-    padding: 18,
+    borderRadius: 13,
+    border: '1px solid var(--role-card-border)',
+    minWidth: 0,
+    padding: 12,
     color: '#FFFFFF',
-    boxShadow: '0 14px 35px rgba(11, 31, 58, 0.08)'
+    boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.06)'
   };
 
   const gridStyle: CSSProperties = {
     display: 'grid',
-    gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(220px, 1fr))',
-    gap: isMobile ? 10 : 16,
-    marginBottom: 18
+    gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'repeat(2, minmax(0, 1fr))',
+    gap: 10,
+    marginBottom: 12
   };
 
   const inputStyle: CSSProperties = {
@@ -783,7 +784,7 @@ const Analytics = () => {
   };
 
   const renderContributionPie = (title: string, rows: { name: string; value: number; percent: number }[]) => (
-    <div style={cardStyle}>
+    <div className="analytics-panel" style={cardStyle}>
       <div style={{ color: '#D4AF37', fontWeight: 900, marginBottom: 6 }}>{title}</div>
       <div style={{ color: '#D7DEEA', fontSize: 12, fontWeight: 800, marginBottom: 10 }}>Top 5 customers + Others for the selected period.</div>
       {rows.length === 0 ? (
@@ -800,6 +801,7 @@ const Analytics = () => {
           </PieChart>
         </ResponsiveContainer>
       )}
+      <div className="analytics-chart-legend">{rows.map((row,index) => <span key={row.name}><i style={{background: chartColors[index % chartColors.length]}} />{row.name}</span>)}</div>
     </div>
   );
 
@@ -810,10 +812,9 @@ const Analytics = () => {
     gradientPrefix: string
   ) => {
     const hasChartData = rows.some((row) => row.value > 0);
-    const combinedValue = rows.reduce((sum, row) => sum + row.displayValue, 0);
 
     return (
-      <div style={{ ...cardStyle, minWidth: 0, overflow: 'hidden' }}>
+      <div className="analytics-panel" style={{ ...cardStyle, minWidth: 0, overflow: 'hidden' }}>
         <div style={{ color: '#D4AF37', fontWeight: 900 }}>{title}</div>
         <div style={{ color: '#D7DEEA', fontSize: 12, fontWeight: 800, marginTop: 4 }}>{description}</div>
 
@@ -860,8 +861,8 @@ const Analytics = () => {
                 </PieChart>
               </ResponsiveContainer>
               <div style={{ position: 'absolute', inset: 0, display: 'grid', placeContent: 'center', textAlign: 'center', pointerEvents: 'none' }}>
-                <div style={{ color: '#D7DEEA', fontSize: 11, fontWeight: 800 }}>Combined</div>
-                <div style={{ color: '#FFFFFF', fontSize: isMobile ? 15 : 17, fontWeight: 900, marginTop: 3 }}>{formatMoney(combinedValue)}</div>
+                <PieChartIcon size={24} color="#D7DEEA" aria-hidden="true" />
+                <div style={{ color: '#FFFFFF', fontSize: 12, marginTop: 4 }}>Shop share</div>
               </div>
             </>
           ) : (
@@ -875,7 +876,6 @@ const Analytics = () => {
               <span style={{ width: 11, height: 11, borderRadius: '50%', background: index === 0 ? '#D4AF37' : '#56CCF2', boxShadow: `0 0 0 4px ${index === 0 ? 'rgba(212,175,55,0.16)' : 'rgba(86,204,242,0.16)'}` }} />
               <div style={{ minWidth: 0 }}>
                 <div style={{ color: '#FFFFFF', fontSize: 12, fontWeight: 900 }}>{row.name}</div>
-                <div style={{ color: '#D7DEEA', fontSize: 11, fontWeight: 800, marginTop: 2 }}>{formatMoney(row.displayValue)}</div>
               </div>
               <div style={{ color: index === 0 ? '#FDE68A' : '#8DDCFA', fontSize: 16, fontWeight: 900 }}>{formatPercent(row.percent)}</div>
             </div>
@@ -885,24 +885,24 @@ const Analytics = () => {
     );
   };
 
-  const customerTypeTiles = <div role="group" aria-label="Customer type" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: isMobile ? 8 : 12, maxWidth: 600, marginBottom: 20 }}>
+  const customerTypeTiles = <div className="analytics-audience" role="group" aria-label="Customer type" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: isMobile ? 8 : 12, maxWidth: 600, marginBottom: 12 }}>
     {customerTypeOptions.map(option => {
       const Icon = option.icon;
       const selected = customerTypeScope === option.id;
-      return <button key={option.id} type="button" aria-pressed={selected} onClick={() => setCustomerTypeScope(option.id)} style={{ ...buttonStyle, display: 'grid', justifyItems: 'center', alignContent: 'center', gap: 8, minHeight: 76, padding: '12px 8px', color: selected ? '#FDE68A' : '#FFFFFF', background: selected ? 'linear-gradient(135deg, #11185A, #4C1D95)' : 'var(--role-card-background)', border: selected ? '2px solid #D4AF37' : '1px solid var(--role-card-border)', fontSize: isMobile ? 13 : 15 }}>
+      return <button key={option.id} type="button" aria-pressed={selected} onClick={() => setCustomerTypeScope(option.id)} style={{ ...buttonStyle, display: 'grid', justifyItems: 'center', alignContent: 'center', gap: 8, minHeight: 54, padding: '8px', color: selected ? '#FDE68A' : '#FFFFFF', background: selected ? 'linear-gradient(135deg, #11185A, #4C1D95)' : 'var(--role-card-background)', border: selected ? '2px solid #D4AF37' : '1px solid var(--role-card-border)', fontSize: 12 }}>
         <Icon size={22} aria-hidden="true" /><span>{option.label}</span>
       </button>;
     })}
   </div>;
 
-  if (loading || (needsCustomerTypes && (customers === null || !detailedDataLoaded))) {
-    return <div><SectionHeader title="Business Analytics" />{customerTypeTiles}
+  if (loading || (needsCustomerTypes && (customers === null || (needsDetailedData && !detailedDataLoaded)))) {
+    return <div className="analytics-page"><SectionHeader title="Business Analytics" />{customerTypeTiles}
       {customerTypesError || error ? <p role="alert">{customerTypesError || error}</p> : <p role="status">Loading analytics...</p>}
     </div>;
   }
 
   return (
-    <div>
+    <div className="analytics-page">
       <SectionHeader
         title="Business Analytics"
         description={`${customerTypeOptions.find(option => option.id === customerTypeScope)?.label} | ${analyticsScope === 'overall' ? 'Overall' : getShopName(analyticsScope)} business analysis for ${formatDate(activeFromDate)} to ${formatDate(activeToDate)}.`}
@@ -911,7 +911,7 @@ const Analytics = () => {
       {customerTypeTiles}
       {error ? <div style={{ color: '#FDECEC', marginBottom: 16 }}>{error}</div> : null}
 
-      <div style={{ ...cardStyle, marginBottom: 20 }}>
+      <div className="analytics-panel analytics-filters" style={{ ...cardStyle, marginBottom: 20 }}>
         <div style={{ display: 'flex', gap: 12, alignItems: 'end', flexWrap: 'wrap' }}>
           <label style={{ fontWeight: 800 }}>
             View
@@ -942,51 +942,24 @@ const Analytics = () => {
           >
             Apply Filter
           </button>
-          <DateRangeShortcuts selectedRange={{ fromDate: activeFromDate, toDate: activeToDate }} onSelect={applyDateRange} />
+          <div className="analytics-date-shortcuts"><DateRangeShortcuts selectedRange={{ fromDate: activeFromDate, toDate: activeToDate }} onSelect={applyDateRange} /></div>
         </div>
       </div>
 
-      <SectionTileNav items={analyticsSections} activeId={activeSection} onSelect={(section) => setActiveSection((current) => current === section ? null : section)} singleRow />
+      <SectionTileNav compact items={analyticsSections} activeId={activeSection} onSelect={(section) => setActiveSection((current) => current === section ? null : section)} singleRow />
 
       {activeSection === 'overview' ? <>
-          <div style={gridStyle}>
-            <div style={cardStyle}>
-              <div style={{ color: '#D7DEEA', fontWeight: 800 }}>Sales</div>
-              <div style={{ fontSize: 26, fontWeight: 900, marginTop: 6 }}>{formatMoney(analysis.sales)}</div>
-              <div style={{ color: '#D7DEEA', marginTop: 6 }}>{analysis.invoiceCount} invoice(s)</div>
-            </div>
-            <div style={cardStyle}>
-              <div style={{ color: '#D7DEEA', fontWeight: 800 }}>Profit</div>
-              <div style={{ fontSize: 26, fontWeight: 900, marginTop: 6, color: analysis.profit >= 0 ? '#1B7F3A' : '#B42318' }}>{formatMoney(analysis.profit)}</div>
-              <div style={{ color: '#D7DEEA', marginTop: 6 }}>{formatPercent(analysis.margin)} margin</div>
-            </div>
-            <div style={cardStyle}>
-              <div style={{ color: '#D7DEEA', fontWeight: 800 }}>Collection-to-Sales</div>
-              <div style={{ fontSize: 26, fontWeight: 900, marginTop: 6 }}>{formatMoney(analysis.collected)}</div>
-              <div style={{ color: '#D7DEEA', marginTop: 6 }}>{formatPercent(analysis.collectionRate)}; payment date compared with invoice date</div>
-            </div>
-            <div style={cardStyle}>
-              <div style={{ color: '#D7DEEA', fontWeight: 800 }}>Sales less receipts</div>
-              <div style={{ fontSize: 26, fontWeight: 900, marginTop: 6, color: analysis.outstanding > 0 ? '#B42318' : '#1B7F3A' }}>{formatMoney(analysis.outstanding)}</div>
-              <div style={{ color: '#D7DEEA', marginTop: 6 }}>Cash-flow comparison; older invoices may be paid here</div>
-            </div>
-            {branchContribution ? <div style={cardStyle}>
-              <div style={{ color: '#D7DEEA', fontWeight: 800 }}>Sales Contribution</div>
-              <div style={{ fontSize: 26, fontWeight: 900, marginTop: 6 }}>
-                {branchContribution.salesPercent === undefined ? 'Not available' : formatPercent(branchContribution.salesPercent)}
-              </div>
-              <div style={{ color: '#D7DEEA', marginTop: 6 }}>Share of branch-aware sales</div>
-            </div> : null}
-            {branchContribution ? <div style={cardStyle}>
-              <div style={{ color: '#D7DEEA', fontWeight: 800 }}>Profit Contribution</div>
-              <div style={{ fontSize: 26, fontWeight: 900, marginTop: 6 }}>
-                {branchContribution.profitPercent === undefined ? 'Not available' : formatPercent(branchContribution.profitPercent)}
-              </div>
-              <div style={{ color: '#D7DEEA', marginTop: 6 }}>Share of branch-aware gross profit</div>
-            </div> : null}
+          <div className="analytics-metric-grid">
+            <AnalyticsMetric label="Sales" value={formatMoney(analysis.sales)} detail={`${analysis.invoiceCount} invoice(s)`} />
+            <AnalyticsMetric label="Profit" value={formatMoney(analysis.profit)} tone={analysis.profit >= 0 ? 'green' : 'red'} detail={`${formatPercent(analysis.margin)} margin`} />
+            <AnalyticsMetric label="Collection-to-Sales" value={formatMoney(analysis.collected)} tone="green" detail={`${formatPercent(analysis.collectionRate)}; payment date compared with invoice date`} />
+            <AnalyticsMetric label="Sales less receipts" value={formatMoney(analysis.outstanding)} tone={analysis.outstanding > 0 ? 'red' : 'green'} detail="Cash-flow comparison; older invoices may be paid here" />
+            {branchContribution && <AnalyticsMetric label="Sales Contribution" value={branchContribution.salesPercent === undefined ? 'Not available' : formatPercent(branchContribution.salesPercent)} detail="Share of branch-aware sales" />}
+            {branchContribution && <AnalyticsMetric label="Profit Contribution" value={branchContribution.profitPercent === undefined ? 'Not available' : formatPercent(branchContribution.profitPercent)} tone="purple" detail="Share of branch-aware gross profit" />}
           </div>
 
-          {analyticsScope === 'overall' ? (
+          {analyticsScope === 'overall' && !detailedDataLoaded && !showShopComparison ? <button type="button" style={{ ...buttonStyle, marginBottom: 12 }} onClick={() => setShowShopComparison(true)}><PieChartIcon size={16} aria-hidden="true" /> Shop comparison</button> : null}
+          {analyticsScope === 'overall' && detailedDataLoaded ? (
             <div style={{ ...gridStyle, gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))' }}>
               {renderShopContributionPie('Sales Contribution by Shop', 'Share of branch-aware sales data for the selected period.', shopSalesPieRows, 'shop-sales')}
               {renderShopContributionPie('Profit Contribution by Shop', 'Share of positive branch-aware gross profit for the selected period.', shopProfitPieRows, 'shop-profit')}
@@ -995,44 +968,26 @@ const Analytics = () => {
         </> : null}
 
           {activeSection === 'collection' ? <>
-            {collectionLoading ? <div style={{ ...cardStyle, marginBottom: 18, color: '#D7DEEA', fontWeight: 800 }}>Loading invoice allocation history…</div> : <>
-              <div style={gridStyle}>
+            {collectionLoading ? <div className="analytics-panel" style={{ ...cardStyle, marginBottom: 18, color: '#D7DEEA', fontWeight: 800 }}>Loading invoice allocation history…</div> : <>
+              <div className="analytics-metric-grid">
                 {[
-                  ['Total Due for Collection', collectionHealth.period.totalDue, '#D4AF37'],
-                  ['Due Actually Collected', collectionHealth.period.dueCollectedCash, '#1B7F3A'],
-                  ['Uncollected Due', collectionHealth.period.uncollectedDue, '#B42318'],
-                  ['Closing Overdue', collectionHealth.period.closingOverdue, '#B42318']
-                ].map(([label, value, color]) => (
-                  <div key={String(label)} style={{ ...cardStyle, borderTop: `4px solid ${color}` }}>
-                    <div style={{ color: '#D7DEEA', fontSize: 12, fontWeight: 800 }}>{label}</div>
-                    <div style={{ color: String(color), fontSize: 25, fontWeight: 900, marginTop: 7 }}>{formatMoney(Number(value))}</div>
-                  </div>
-                ))}
+                  ['Total Due for Collection', collectionHealth.period.totalDue],
+                  ['Due Actually Collected', collectionHealth.period.dueCollectedCash],
+                  ['Uncollected Due', collectionHealth.period.uncollectedDue],
+                  ['Closing Overdue', collectionHealth.period.closingOverdue]
+                ].map(([label, value]) => <AnalyticsMetric key={String(label)} label={String(label)} value={formatMoney(Number(value))} tone={String(label).includes('Collected') ? 'green' : String(label).startsWith('Total') ? 'gold' : 'red'} />)}
               </div>
 
-              <div style={{ ...cardStyle, marginBottom: 18 }}>
-                <div style={{ color: '#D4AF37', fontWeight: 900 }}>Collection position</div>
-                <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr 1fr' : 'repeat(4, minmax(0, 1fr))', gap: 10, marginTop: 12 }}>
-                  {[
-                    ['Opening overdue', collectionHealth.period.openingOverdue],
-                    ['Became due', collectionHealth.period.becameDue],
-                    ['Old overdue settled', collectionHealth.period.oldOverdueRecovered],
-                    ['Fresh overdue created', collectionHealth.period.freshOverdue]
-                  ].map(([label, value]) => <div key={String(label)} style={{ background: 'var(--role-card-subtle)', borderRadius: 10, padding: 12 }}><div style={{ color: '#D7DEEA', fontSize: 11, fontWeight: 800 }}>{label}</div><div style={{ fontWeight: 900, marginTop: 5 }}>{formatMoney(Number(value))}</div></div>)}
-                </div>
-                {collectionHealth.period.dueSettledDiscount > 0 ? <div style={{ color: '#D7DEEA', fontSize: 12, marginTop: 12 }}>Approved cash discounts settled {formatMoney(collectionHealth.period.dueSettledDiscount)} of due debt. This is excluded from cash collected.</div> : null}
-              </div>
-
-              {analyticsScope === 'overall' ? <div style={{ ...cardStyle, marginBottom: 18, overflowX: 'auto' }}>
+              {analyticsScope === 'overall' ? <div className="analytics-panel" style={{ ...cardStyle, marginBottom: 18, overflowX: 'auto' }}>
                 <div style={{ color: '#D4AF37', fontWeight: 900, marginBottom: 10 }}>Branch comparison by invoice shop</div>
                 <table style={tableStyle}><thead><tr>{['Branch', 'Total due', 'Due collected', 'Uncollected', 'Closing overdue'].map((header) => <th key={header} style={{ ...cellStyle, textAlign: 'left', background: 'var(--role-card-subtle)' }}>{header}</th>)}</tr></thead><tbody>{SHOP_OPTIONS.map((shop) => {
                   const row = collectionHealth.byShop[shop.id];
-                  return <tr key={shop.id}><td style={cellStyle}><strong>{shop.name}</strong></td><td style={cellStyle}>{formatMoney(row.totalDue)}</td><td style={{ ...cellStyle, color: '#1B7F3A', fontWeight: 900 }}>{formatMoney(row.dueCollectedCash)}</td><td style={{ ...cellStyle, color: '#B42318', fontWeight: 900 }}>{formatMoney(row.uncollectedDue)}</td><td style={{ ...cellStyle, color: '#B42318', fontWeight: 900 }}>{formatMoney(row.closingOverdue)}</td></tr>;
+                  return <tr key={shop.id}><td style={cellStyle}><strong>{shop.name}</strong></td><td style={cellStyle}>{formatMoney(row.totalDue)}</td><td style={{ ...cellStyle, color: '#6EE7B7', fontWeight: 900 }}>{formatMoney(row.dueCollectedCash)}</td><td style={{ ...cellStyle, color: '#FDA4AF', fontWeight: 900 }}>{formatMoney(row.uncollectedDue)}</td><td style={{ ...cellStyle, color: '#FDA4AF', fontWeight: 900 }}>{formatMoney(row.closingOverdue)}</td></tr>;
                 })}</tbody></table>
               </div> : null}
 
               <div style={gridStyle}>
-                <div style={cardStyle}>
+                <div className="analytics-panel" style={cardStyle}>
                   <div style={{ color: '#D4AF37', fontWeight: 900, marginBottom: 10 }}>Due vs collected trend</div>
                   <ResponsiveContainer style={chartSurfaceStyle} width="100%" height={isMobile ? 260 : 300}>
                     <BarChart data={collectionTrendRows} barGap={6}>
@@ -1065,18 +1020,18 @@ const Analytics = () => {
                     {analyticsScope === 'overall' ? <><span style={{ color: '#A78BFA' }}>SMPA collected</span><span style={{ color: '#4CC9F0' }}>SMPA not collected</span></> : null}
                   </div>
                 </div>
-                <div style={cardStyle}>
+                <div className="analytics-panel" style={cardStyle}>
                   <div style={{ color: '#D4AF37', fontWeight: 900, marginBottom: 10 }}>Closing overdue trend</div>
                   <ResponsiveContainer style={chartSurfaceStyle} width="100%" height={isMobile ? 260 : 300}><LineChart data={collectionTrendRows}><ChartGradients /><CartesianGrid strokeDasharray="4 6" stroke="rgba(215,222,234,0.20)" vertical={false} /><XAxis dataKey="label" tick={{ fill: '#D7DEEA', fontSize: 11 }} /><YAxis tickFormatter={(value) => `${Math.round(Number(value) / 1000)}k`} tick={{ fill: '#D7DEEA', fontSize: 11 }} /><Tooltip contentStyle={chartTooltipStyle} formatter={(value) => formatMoney(Number(value))} />{analyticsScope === 'overall' ? <><Line type="monotone" dataKey="ashokaOverdue" name="ASHOKA overdue" stroke="#D4AF37" strokeWidth={3} dot /><Line type="monotone" dataKey="smpaOverdue" name="SMPA overdue" stroke="#56CCF2" strokeWidth={3} dot /></> : <Line type="monotone" dataKey="closingOverdue" name="Closing overdue" stroke="#EB5757" strokeWidth={3} dot />}</LineChart></ResponsiveContainer>
                 </div>
               </div>
 
               <div style={{ ...gridStyle, gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', alignItems: 'stretch' }}>
-                <div style={{ ...cardStyle, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+                <div className="analytics-panel" style={{ ...cardStyle, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
                   <div style={{ color: '#D4AF37', fontWeight: 900, marginBottom: 10 }}>Overdue ageing</div>
                   <ResponsiveContainer style={chartSurfaceStyle} width="100%" height={360}><BarChart data={(['1-7', '8-15', '16-30', '31-60', '60+'] as CollectionAgeBucket[]).map((bucket) => ({ bucket, ashoka: collectionHealth.ageingByShop.SHOP_A[bucket], smpa: collectionHealth.ageingByShop.SHOP_S[bucket], selected: analyticsScope === 'overall' ? 0 : collectionHealth.ageingByShop[analyticsScope][bucket] }))}><ChartGradients /><CartesianGrid strokeDasharray="4 6" stroke="rgba(215,222,234,0.20)" vertical={false} /><XAxis dataKey="bucket" tick={{ fill: '#D7DEEA', fontSize: 11 }} /><YAxis tickFormatter={(value) => `${Math.round(Number(value) / 1000)}k`} tick={{ fill: '#D7DEEA', fontSize: 11 }} /><Tooltip contentStyle={chartTooltipStyle} formatter={(value) => formatMoney(Number(value))} />{analyticsScope === 'overall' ? <><Bar dataKey="ashoka" name="ASHOKA" fill="url(#analytics-gold)" /><Bar dataKey="smpa" name="SMPA" fill="url(#analytics-blue)" /></> : <Bar dataKey="selected" name={getShopName(analyticsScope)} fill="url(#analytics-red)" />}</BarChart></ResponsiveContainer>
                 </div>
-                <div style={{ ...cardStyle, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+                <div className="analytics-panel" style={{ ...cardStyle, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
                   <div style={{ color: '#D4AF37', fontWeight: 900, marginBottom: 10 }}>Actual sales vs collected</div>
                   <div style={{ height: 360 }}>
                     <SalesCollectionDonut key={`${activeFromDate}:${activeToDate}:${analyticsScope}`} sales={salesCollection.sales} collected={salesCollection.collected} outstanding={salesCollection.outstanding} discounts={salesCollection.discounts} />
@@ -1087,26 +1042,26 @@ const Analytics = () => {
             </>}
           </> : null}
 
-          {activeSection === 'capital' ? <div style={{ ...cardStyle, marginBottom: 18 }}>
+          {activeSection === 'capital' ? <div className="analytics-panel" style={{ ...cardStyle, marginBottom: 18 }}>
             <div style={{ color: '#D4AF37', fontWeight: 900, marginBottom: 6 }}>Credit & Collection Capital Impact</div>
             <div style={{ color: '#D7DEEA', fontSize: 12, marginBottom: 14 }}>Estimated working-capital cost uses a {Math.round(CAPITAL_RATE * 100)}% annual management benchmark. Opportunity cost is not estimated because turnover and reinvestment data are not available.</div>
-            <div style={gridStyle}>{[['Credit receivables',capitalImpact.receivables],['Overdue receivables',capitalImpact.overdue],['Estimated capital cost',capitalImpact.capitalCost],['Calculated profit',capitalImpact.profit],['Credit-adjusted contribution',capitalImpact.profit-capitalImpact.capitalCost]].map(([label,value])=><div key={String(label)} style={cardStyle}><div style={{color:'#D7DEEA',fontSize:12,fontWeight:800}}>{label}</div><div style={{fontSize:24,fontWeight:900,marginTop:6,color:String(label).includes('Overdue')||String(label).includes('cost')?'#FCA5A5':'#FFFFFF'}}>{formatMoney(Number(value))}</div></div>)}</div>
-            <div style={{display:'grid',gridTemplateColumns:isMobile?'1fr':'1fr 1fr',gap:12,marginBottom:16}}><div style={{background:'var(--role-card-subtle)',borderRadius:10,padding:12}}><strong>Average days outstanding</strong><div style={{fontSize:22,fontWeight:900,marginTop:5}}>{Math.round(capitalImpact.averageDays)} days</div></div><div style={{background:'var(--role-card-subtle)',borderRadius:10,padding:12}}><strong>Overdue percentage</strong><div style={{fontSize:22,fontWeight:900,marginTop:5}}>{capitalImpact.receivables?formatPercent(capitalImpact.overdue/capitalImpact.receivables*100):'�'}</div></div></div>
+            <div className="analytics-metric-grid">{[['Credit receivables',capitalImpact.receivables],['Overdue receivables',capitalImpact.overdue],['Estimated capital cost',capitalImpact.capitalCost],['Calculated profit',capitalImpact.profit],['Credit-adjusted contribution',capitalImpact.profit-capitalImpact.capitalCost]].map(([label,value])=><AnalyticsMetric key={String(label)} label={String(label)} value={formatMoney(Number(value))} tone={Number(value) < 0 || String(label).includes('Overdue') ? 'red' : String(label).includes('cost') ? 'gold' : 'blue'} />)}</div>
+            <div className="analytics-metric-grid"><AnalyticsMetric label="Average days outstanding" value={`${Math.round(capitalImpact.averageDays)} days`} tone="purple" /><AnalyticsMetric label="Overdue percentage" value={capitalImpact.receivables ? formatPercent(capitalImpact.overdue/capitalImpact.receivables*100) : 'N/A'} tone="red" /></div>
             <div style={gridStyle}>
-              <div style={cardStyle}>
+              <div className="analytics-panel" style={cardStyle}>
                 <div style={{ color: '#D4AF37', fontWeight: 900, marginBottom: 4 }}>Receivables risk split</div>
                 <div style={{ color: '#D7DEEA', fontSize: 12, marginBottom: 8 }}>Shows how much outstanding is still within credit terms versus already overdue.</div>
                 {capitalRiskSplit.length === 0 ? <div style={{ minHeight: isMobile ? 220 : 270, display: 'grid', placeItems: 'center', color: '#D7DEEA', fontWeight: 800 }}>No outstanding receivables at this period end.</div> : <ResponsiveContainer style={chartSurfaceStyle} width="100%" height={isMobile ? 220 : 270}><PieChart><ChartGradients /><Pie data={capitalRiskSplit} dataKey="value" nameKey="name" innerRadius="54%" outerRadius="78%" paddingAngle={3}>{capitalRiskSplit.map((row) => <Cell key={row.name} fill={row.color} />)}</Pie><Tooltip contentStyle={chartTooltipStyle} formatter={(value) => formatMoney(Number(value))} /></PieChart></ResponsiveContainer>}
-                <div style={{ display: 'flex', justifyContent: 'center', gap: 12, flexWrap: 'wrap', fontSize: 12, fontWeight: 800 }}>{capitalRiskSplit.map((row) => <span key={row.name} style={{ color: row.color }}>● {row.name}: {formatMoney(row.value)}</span>)}</div>
+                <div style={{ display: 'flex', justifyContent: 'center', gap: 12, flexWrap: 'wrap', fontSize: 12, fontWeight: 800 }}>{capitalRiskSplit.map((row) => <span key={row.name} style={{ color: row.color }}>{row.name}: {formatPercent(capitalImpact.receivables > 0 ? row.value / capitalImpact.receivables * 100 : 0)}</span>)}</div>
               </div>
-              <div style={cardStyle}>
+              <div className="analytics-panel" style={cardStyle}>
                 <div style={{ color: '#D4AF37', fontWeight: 900, marginBottom: 4 }}>Customers locking the most capital</div>
                 <div style={{ color: '#D7DEEA', fontSize: 12, marginBottom: 8 }}>Top customers by estimated capital cost for the selected period.</div>
                 {capitalCustomerRows.length === 0 ? <div style={{ minHeight: isMobile ? 220 : 270, display: 'grid', placeItems: 'center', color: '#D7DEEA', fontWeight: 800 }}>No credit receivables at this period end.</div> : <ResponsiveContainer style={chartSurfaceStyle} width="100%" height={isMobile ? 220 : 270}><BarChart layout="vertical" data={capitalCustomerRows} margin={{ left: 4, right: 12 }}><ChartGradients /><CartesianGrid strokeDasharray="4 6" stroke="rgba(215,222,234,0.20)" vertical={false} /><XAxis type="number" tickFormatter={(value) => `${Math.round(Number(value))}`} tick={{ fill: '#D7DEEA', fontSize: 11 }} /><YAxis type="category" dataKey="customerName" width={isMobile ? 86 : 120} tick={{ fill: '#D7DEEA', fontSize: 11 }} /><Tooltip contentStyle={chartTooltipStyle} formatter={(value) => formatMoney(Number(value))} /><Bar dataKey="capitalCost" name="Capital cost" fill="url(#analytics-gold)" radius={[0, 6, 6, 0]} /></BarChart></ResponsiveContainer>}
               </div>
             </div>
 
-            <div style={{ ...cardStyle, marginBottom: 16 }}>
+            <div className="analytics-panel" style={{ ...cardStyle, marginBottom: 16 }}>
               <div style={{ color: '#D4AF37', fontWeight: 900, marginBottom: 4 }}>Customer credit exposure</div>
               <div style={{ color: '#D7DEEA', fontSize: 12, marginBottom: 8 }}>Each bar shows outstanding money split between within-credit and overdue amounts. Customers are ordered by capital cost.</div>
               {capitalCustomerRows.length === 0 ? <div style={{ minHeight: isMobile ? 240 : 300, display: 'grid', placeItems: 'center', color: '#D7DEEA', fontWeight: 800 }}>No customer exposure to show.</div> : <ResponsiveContainer style={chartSurfaceStyle} width="100%" height={isMobile ? 260 : 310}><BarChart layout="vertical" data={capitalCustomerRows} margin={{ left: 4, right: 12 }}><ChartGradients /><CartesianGrid strokeDasharray="4 6" stroke="rgba(215,222,234,0.20)" vertical={false} /><XAxis type="number" tickFormatter={(value) => `${Math.round(Number(value) / 1000)}k`} tick={{ fill: '#D7DEEA', fontSize: 11 }} /><YAxis type="category" dataKey="customerName" width={isMobile ? 86 : 120} tick={{ fill: '#D7DEEA', fontSize: 11 }} /><Tooltip contentStyle={chartTooltipStyle} formatter={(value) => formatMoney(Number(value))} /><Bar stackId="credit" dataKey="withinCredit" name="Within credit" fill="url(#analytics-green)" /><Bar stackId="credit" dataKey="overdue" name="Overdue" fill="url(#analytics-red)" radius={[0, 6, 6, 0]} /></BarChart></ResponsiveContainer>}
@@ -1120,17 +1075,11 @@ const Analytics = () => {
             {renderContributionPie('Profit Contribution', profitPieRows)}
           </div> : null}
 
-          {activeSection === 'insights' ? <div style={gridStyle}>
-            {insightCards.map((insight) => (
-              <div key={insight.title} style={{ ...cardStyle, borderTop: `4px solid ${getSignalColor(insight.tone)}` }}>
-                <div style={{ color: '#D7DEEA', fontWeight: 800 }}>{insight.title}</div>
-                <div style={{ color: getSignalColor(insight.tone), fontSize: 28, fontWeight: 900, marginTop: 8 }}>{insight.value}</div>
-                <div style={{ color: '#FFFFFF', marginTop: 8, lineHeight: 1.45 }}>{insight.detail}</div>
-              </div>
-            ))}
+          {activeSection === 'insights' ? <div className="analytics-metric-grid">
+            {insightCards.map(insight => <AnalyticsMetric key={insight.title} label={insight.title} value={insight.value} detail={insight.detail} tone={insight.tone === 'good' ? 'green' : insight.tone === 'watch' ? 'gold' : 'red'} />)}
           </div> : null}
 
-          {activeSection === 'contribution' ? <div style={{ ...cardStyle, marginBottom: 18 }}>
+          {activeSection === 'contribution' ? <div className="analytics-panel" style={{ ...cardStyle, marginBottom: 18 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
               <div>
                 <div style={{ color: '#D4AF37', fontWeight: 900 }}>Contribution Explorer</div>
@@ -1141,7 +1090,7 @@ const Analytics = () => {
                   <button
                     key={group}
                     type="button"
-                    style={{ ...buttonStyle, background: contributionGroup === group ? 'linear-gradient(135deg, #11185A 0%, #1E2961 45%, #4C1D95 100%)' : '#E8EDF4', color: contributionGroup === group ? '#FFFFFF' : '#11185A' }}
+                    style={{ ...buttonStyle, background: contributionGroup === group ? '#d4af371a' : '#ffffff09', color: contributionGroup === group ? '#FDE68A' : '#FFFFFF', border: '1px solid var(--role-card-border)' }}
                     onClick={() => setContributionGroup(group)}
                   >
                     {contributionButtonLabels[group]}
@@ -1150,23 +1099,11 @@ const Analytics = () => {
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr 1fr' : 'repeat(4, minmax(140px, 1fr))', gap: 10, marginBottom: 14 }}>
-              <div style={{ background: 'var(--role-card-subtle)', border: '1px solid var(--role-card-border)', borderRadius: 10, padding: 12 }}>
-                <div style={{ color: '#D7DEEA', fontSize: 12, fontWeight: 800 }}>Group Sales</div>
-                <div style={{ fontWeight: 900, marginTop: 4 }}>{formatMoney(contributionGroupSummary.sales)}</div>
-              </div>
-              <div style={{ background: 'var(--role-card-subtle)', border: '1px solid var(--role-card-border)', borderRadius: 10, padding: 12 }}>
-                <div style={{ color: '#D7DEEA', fontSize: 12, fontWeight: 800 }}>Sales %</div>
-                <div style={{ fontWeight: 900, marginTop: 4 }}>{formatPercent(contributionGroupSummary.salesPercent)}</div>
-              </div>
-              <div style={{ background: 'var(--role-card-subtle)', border: '1px solid var(--role-card-border)', borderRadius: 10, padding: 12 }}>
-                <div style={{ color: '#D7DEEA', fontSize: 12, fontWeight: 800 }}>Group Profit</div>
-                <div style={{ fontWeight: 900, marginTop: 4, color: contributionGroupSummary.profit >= 0 ? '#1B7F3A' : '#B42318' }}>{formatMoney(contributionGroupSummary.profit)}</div>
-              </div>
-              <div style={{ background: 'var(--role-card-subtle)', border: '1px solid var(--role-card-border)', borderRadius: 10, padding: 12 }}>
-                <div style={{ color: '#D7DEEA', fontSize: 12, fontWeight: 800 }}>Profit %</div>
-                <div style={{ fontWeight: 900, marginTop: 4 }}>{formatPercent(contributionGroupSummary.profitPercent)}</div>
-              </div>
+            <div className="analytics-metric-grid">
+              <AnalyticsMetric label="Group Sales" value={formatMoney(contributionGroupSummary.sales)} />
+              <AnalyticsMetric label="Sales %" value={formatPercent(contributionGroupSummary.salesPercent)} tone="gold" />
+              <AnalyticsMetric label="Group Profit" value={formatMoney(contributionGroupSummary.profit)} tone={contributionGroupSummary.profit >= 0 ? 'green' : 'red'} />
+              <AnalyticsMetric label="Profit %" value={formatPercent(contributionGroupSummary.profitPercent)} tone="purple" />
             </div>
 
             <div style={{ overflowX: 'auto' }}>
@@ -1190,7 +1127,7 @@ const Analytics = () => {
                         <td style={cellStyle}>{row.invoiceCount}</td>
                         <td style={cellStyle}>{formatMoney(row.sales)}</td>
                         <td style={cellStyle}>{formatPercent(row.salesPercent)}</td>
-                        <td style={{ ...cellStyle, color: row.profit >= 0 ? '#1B7F3A' : '#B42318', fontWeight: 800 }}>{formatMoney(row.profit)}</td>
+                        <td style={{ ...cellStyle, color: row.profit >= 0 ? '#6EE7B7' : '#FDA4AF', fontWeight: 800 }}>{formatMoney(row.profit)}</td>
                         <td style={cellStyle}>{formatPercent(row.profitPercent)}</td>
                       </tr>
                     ))
@@ -1200,7 +1137,7 @@ const Analytics = () => {
             </div>
           </div> : null}
 
-          {activeSection === 'briefing' ? <div style={cardStyle}>
+          {activeSection === 'briefing' ? <div className="analytics-panel" style={cardStyle}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
               <div>
                 <div style={{ color: '#D4AF37', fontWeight: 900 }}>Business Analyst Briefing</div>
@@ -1212,7 +1149,7 @@ const Analytics = () => {
             </div>
             <div style={{ ...latestFiveScrollStyle, maxHeight: 520, display: 'grid', gap: 10, paddingRight: 4 }}>
               {businessBriefing.map((item, index) => (
-                <div key={`${index}-${item}`} style={{ background: 'var(--role-card-subtle)', border: '1px solid var(--role-card-border)', borderRadius: 10, padding: 12, fontWeight: 700, lineHeight: 1.45 }}>
+                <div className="analytics-briefing-item" key={`${index}-${item}`} style={{ background: 'var(--role-card-subtle)', border: '1px solid var(--role-card-border)', borderRadius: 10, padding: 12, fontWeight: 700, lineHeight: 1.45 }}>
                   <span style={{ color: '#D4AF37', fontWeight: 900, marginRight: 8 }}>{index + 1}.</span>
                   {item}
                 </div>
