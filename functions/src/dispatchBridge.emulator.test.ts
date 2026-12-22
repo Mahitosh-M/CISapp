@@ -366,7 +366,8 @@ test(
     await adm.saveRole(admin,{id:'limited-driver',name:'Delivery only',baseRole:'DRIVER',permissions:['viewOperations','recordDeliveries'],active:true});
     await assert.rejects(()=>adm.saveRole(admin,{id:'unsafe',name:'Escalation',baseRole:'DRIVER',permissions:['viewOperations','manageUsers']}),/exceed/);
     await assert.rejects(()=>adm.saveMaster(driver,{kind:'vehicles',id:'van-live',value:{}}),/Admin/);
-    await adm.saveMaster(admin,{kind:'vehicles',id:'van-live',value:{registration:'TEST-ONLY',type:'Van',fuelType:'Diesel',baseline:100,expectedMileage:15,homeShopId:'SHOP_A',active:true}});
+    await adm.saveMaster(admin,{kind:'vehicles',id:'van-live',value:{registration:'TEST-ONLY',type:'Van',fuelType:'Diesel',baseline:100,expectedMileage:15,homeShopIds:['SHOP_A','SHOP_S'],active:true}});
+    assert.deepEqual((await db.doc('dispatchMasterData/vehicles_van-live').get()).data()?.value.homeShopIds,['SHOP_A','SHOP_S']);
     await db.doc('invoices/invoice-c').set({...source,invoiceNumber:'A-003'});
     await db.doc('dispatchRouteTemplates/integration-route').set({id:'integration-route',name:'Route 1',from:'A',to:'B',shopIds:['SHOP_A'],stops:[{id:'integration-stop',name:'Middle road',lat:15.96,lng:76.65},{id:'integration-end',name:'Destination shop',lat:15.7555003,lng:76.7537181}],days:[1],active:true,revision:1});
     await api.markDelivery(manager,{...details,invoiceId:'invoice-c',routeId:'integration-route',routeStopId:'integration-stop'});
@@ -410,6 +411,7 @@ test(
     await command(manager,{type:'handover',id:t.id,amount:200000,note:'Physical cash counted'});
     await command(manager,{type:'closeTrip',id:t.id,note:'Odometer reviewed'},'close-live-once');
     await command(manager,{type:'closeTrip',id:t.id,note:'Odometer reviewed'},'close-live-once');
+    assert.equal((await db.doc('dispatchMasterData/vehicles_van-live').get()).data()?.value.baseline,140);
     await assert.rejects(()=>command({...manager,shopIds:['SHOP_S']},{type:'closeTrip',id:t.id,note:'Odometer reviewed'},'close-live-once'),/authorised shops/);
     assert.equal((await db.collection('payments').get()).size,receiptCount,'Cash handover never creates another receipt');
     assert.equal((await db.doc('dispatchVehicleLocks/van-live').get()).exists,false);

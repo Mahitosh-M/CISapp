@@ -25,7 +25,10 @@ export interface Vehicle {
   fuelType: string;
   expectedMileage: number;
   baseline: number;
-  homeShopId: ID;
+  /** Current records may use either or both assigned shops. */
+  homeShopIds?: ID[];
+  /** Legacy field retained while older cached records migrate. */
+  homeShopId?: ID;
   active: boolean;
 }
 export interface Customer {

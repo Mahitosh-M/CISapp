@@ -160,7 +160,11 @@ export function applyCommand(
         const x = v as Vehicle;
         positive(x.expectedMileage, "Expected mileage");
         integer(x.baseline, "Odometer baseline");
-        find(s.shops, x.homeShopId, "Home shop");
+        const homeShopIds = x.homeShopIds ?? (x.homeShopId ? [x.homeShopId] : []);
+        assert(homeShopIds.length > 0, "Select at least one home shop");
+        homeShopIds.forEach((id) => find(s.shops, id, "Home shop"));
+        x.homeShopIds = [...new Set(homeShopIds)];
+        delete x.homeShopId;
         if (existing) {
           const previous = existing as Vehicle;
           assert(
@@ -476,7 +480,8 @@ export function applyCommand(
       break;
     }
     case "routeAction": {
-      const t = find(s.trips, c.id);
+      const t = s.trips.find((trip) => trip.id === c.id);
+      assert(t, "This route is no longer in the connected workspace. Synchronise and open the current route.");
       manager(actor, t.startShopId);
       editableTrip(t);
       assert(c.note.trim(), "Reason required");

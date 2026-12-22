@@ -306,7 +306,7 @@ export function mergeCloudSnapshot(s: AppState, cloud: CloudSnapshot) {
         fuelType: "Diesel",
         expectedMileage: 15,
         baseline: 0,
-        homeShopId: t.startShopId,
+        homeShopIds: [t.startShopId],
         active: true,
       });
     const stops = t.stops.map((st) => ({

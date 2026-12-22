@@ -415,7 +415,7 @@ async function publishTrip(identity: Identity, p: Data) {
             : 15,
         baseline:
           Number(p.vehicle?.baseline) >= 0 ? Number(p.vehicle.baseline) : 0,
-        homeShopId: p.startShopId,
+        homeShopIds: [p.startShopId],
         active: true,
       },
       revision: (previous?.revision ?? 0) + 1,
