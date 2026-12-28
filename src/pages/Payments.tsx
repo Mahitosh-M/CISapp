@@ -331,6 +331,9 @@ const Payments = () => {
     }
 
     if (field === 'amount' || field === 'cashDiscount') {
+      if (field === 'amount' && Number.isSafeInteger(Number(value)) && Number(value) >= 0) {
+        setError('');
+      }
       setFormData((current) => ({
         ...current,
         [field]: Number(value) || 0
@@ -372,6 +375,11 @@ const Payments = () => {
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+
+    if (!Number.isSafeInteger(formData.amount) || formData.amount < 0) {
+      setError('Payment amount must be a non-negative whole rupee amount.');
+      return;
+    }
 
     if (!formData.customerId || formData.amount <= 0) {
       setError('Customer and payment amount are required.');
@@ -709,7 +717,7 @@ const Payments = () => {
 
           <label style={labelStyle}>
             Payment Amount
-            <input style={inputStyle} type="number" min="0" value={formData.amount} onChange={(event) => handleFieldChange('amount', event.target.value)} />
+            <input style={inputStyle} type="number" min="0" step="1" inputMode="numeric" value={formData.amount} onChange={(event) => handleFieldChange('amount', event.target.value)} />
           </label>
 
           <label style={labelStyle}>
