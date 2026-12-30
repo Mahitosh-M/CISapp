@@ -127,11 +127,6 @@ const LayoutBody = () => {
     flexWrap: 'wrap' as const
   };
 
-  const titleStyle = {
-    fontSize: isMobile ? 17 : 20,
-    fontWeight: 700
-  };
-
   const mobileNavStyle = {
     position: 'fixed' as const,
     left: 0,
@@ -221,7 +216,7 @@ const LayoutBody = () => {
       <main style={contentStyle}>
         <div style={topBarStyle}>
           <div>
-            <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>{sharedPage&&<SharedCustomerModeSwitch/>}<div style={titleStyle}>COINS</div></div>
+            <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}><SharedCustomerModeSwitch/></div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginLeft: isMobile ? 0 : 'auto' }}>
             <div style={{ color: '#D4AF37', fontWeight: 700 }}>{userProfile?.role ?? 'User'}</div>
@@ -265,5 +260,5 @@ const LayoutBody = () => {
   );
 };
 
-const Layout=()=>{const {userProfile}=useAuth();return <SharedCustomerModeProvider key={userProfile?.uid} userId={userProfile?.uid??''}><LayoutBody/></SharedCustomerModeProvider>;};
+const Layout=()=>{const {userProfile}=useAuth();const defaultMode=userProfile?.role==='Staff'?'medical':'customer';return <SharedCustomerModeProvider key={userProfile?.uid} userId={userProfile?.uid??''} defaultMode={defaultMode}><LayoutBody/></SharedCustomerModeProvider>;};
 export default Layout;
