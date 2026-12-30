@@ -52,6 +52,29 @@ describe("shared financial document mapping", () => {
       paymentKind: "advance_application",
     });
   });
+  it("rounds legacy money fields upward to whole rupees", () => {
+    expect(mapInvoiceDoc("i", { salesAmount: 100.01, costAmount: 50.1, transportAmount: 0.2, totalProfit: 49.91 })).toMatchObject({
+      salesAmount: 101,
+      totalSales: 101,
+      costAmount: 51,
+      transportAmount: 1,
+      totalCost: 52,
+      totalProfit: 50
+    });
+    expect(mapPaymentDoc("p", {
+      amount: 100.01,
+      amountAppliedToInvoice: 99.01,
+      cashDiscount: 0.1,
+      advanceCreatedAmount: 1.01,
+      cashSyncedAmount: 100.01
+    })).toMatchObject({
+      amount: 101,
+      amountAppliedToInvoice: 100,
+      cashDiscount: 1,
+      advanceCreatedAmount: 2,
+      cashSyncedAmount: 101
+    });
+  });
   it("keeps medical customer credit terms while mapping optional legacy fields", () => {
     expect(
       mapCustomerDoc("c", { name: "Test", customerType: "medical" }),

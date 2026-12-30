@@ -210,7 +210,7 @@ const Payments = () => {
     return customerInvoices
       .map((invoice) => {
         const paidAmount = getPaidAmountForInvoice(invoice.id, editingPaymentId);
-        const pendingAmount = getPendingAmount(invoiceReceivableAmount(invoice), paidAmount);
+        const pendingAmount = Math.ceil(getPendingAmount(invoiceReceivableAmount(invoice), paidAmount));
 
         return {
           ...invoice,
@@ -235,7 +235,7 @@ const Payments = () => {
 
   const selectedInvoice = invoices.find((invoice) => invoice.id === formData.invoiceId);
   const selectedInvoicePaid = selectedInvoice ? getPaidAmountForInvoice(selectedInvoice.id, editingPaymentId) : 0;
-  const selectedInvoiceOutstanding = selectedInvoice ? Math.max(0, invoiceReceivableAmount(selectedInvoice) - selectedInvoicePaid) : 0;
+  const selectedInvoiceOutstanding = selectedInvoice ? Math.ceil(Math.max(0, invoiceReceivableAmount(selectedInvoice) - selectedInvoicePaid)) : 0;
   const amountAppliedToInvoicePreview = formData.amount;
   const paymentEffect = amountAppliedToInvoicePreview + formData.cashDiscount;
   const selectedInvoiceOptions = selectedInvoiceIds
@@ -331,12 +331,14 @@ const Payments = () => {
     }
 
     if (field === 'amount' || field === 'cashDiscount') {
-      if (field === 'amount' && Number.isSafeInteger(Number(value)) && Number(value) >= 0) {
+      const enteredAmount = Number(value);
+      const wholeAmount = Number.isFinite(enteredAmount) ? Math.ceil(enteredAmount) : 0;
+      if (field === 'amount' && wholeAmount >= 0) {
         setError('');
       }
       setFormData((current) => ({
         ...current,
-        [field]: Number(value) || 0
+        [field]: wholeAmount
       }));
       return;
     }
@@ -731,7 +733,7 @@ const Payments = () => {
 
           <label style={labelStyle}>
             Cash Discount
-            <input style={inputStyle} type="number" min="0" value={formData.cashDiscount} onChange={(event) => handleFieldChange('cashDiscount', event.target.value)} />
+            <input style={inputStyle} type="number" min="0" step="1" inputMode="numeric" value={formData.cashDiscount} onChange={(event) => handleFieldChange('cashDiscount', event.target.value)} />
           </label>
 
           <label style={labelStyle}>

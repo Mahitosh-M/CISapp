@@ -5,6 +5,7 @@ const numberOrZero = (value: unknown) => {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : 0;
 };
+const wholeAmount = (value: unknown) => Math.ceil(numberOrZero(value));
 const MEDICAL_PAYMENT_TERMS = "15 day credit";
 const getPaymentTermsForTier = (tier: CustomerTier) =>
   getPaymentTermsLabel(tier);
@@ -28,30 +29,27 @@ export const mapCustomerDoc = (
         : undefined,
     tier,
     // Old balance from before this ERP started. Missing legacy documents safely read as zero.
-    previousOutstandingAmount: Math.max(
-      0,
-      numberOrZero(data.previousOutstandingAmount),
-    ),
-    advanceBalance: Math.max(0, numberOrZero(data.advanceBalance)),
+    previousOutstandingAmount: Math.max(0, wholeAmount(data.previousOutstandingAmount)),
+    advanceBalance: Math.max(0, wholeAmount(data.advanceBalance)),
     totalOutstandingAmount:
       data.totalOutstandingAmount === undefined
         ? undefined
-        : numberOrZero(data.totalOutstandingAmount),
+        : wholeAmount(data.totalOutstandingAmount),
     invoiceOutstandingAmount:
       data.invoiceOutstandingAmount === undefined
         ? undefined
-        : numberOrZero(data.invoiceOutstandingAmount),
+        : wholeAmount(data.invoiceOutstandingAmount),
     openingBalanceOutstandingAmount:
       data.openingBalanceOutstandingAmount === undefined
         ? undefined
-        : numberOrZero(data.openingBalanceOutstandingAmount),
+        : wholeAmount(data.openingBalanceOutstandingAmount),
     latestOutstandingInvoiceId: data.latestOutstandingInvoiceId
       ? String(data.latestOutstandingInvoiceId)
       : undefined,
     overdueAmount:
       data.overdueAmount === undefined
         ? undefined
-        : numberOrZero(data.overdueAmount),
+        : wholeAmount(data.overdueAmount),
     financialSummaryUpdatedAt: data.financialSummaryUpdatedAt
       ? String(data.financialSummaryUpdatedAt)
       : undefined,
@@ -72,13 +70,20 @@ export const mapInvoiceDoc = (
   id: string,
   data: Record<string, unknown>,
 ): Invoice => {
-  const salesAmount = numberOrZero(data.salesAmount ?? data.totalSales);
-  const costAmount = numberOrZero(data.costAmount);
-  const transportAmount = numberOrZero(data.transportAmount);
-  const totalCost = numberOrZero(
+  const salesAmount = wholeAmount(data.salesAmount ?? data.totalSales);
+  const costAmount = wholeAmount(data.costAmount);
+  const transportAmount = wholeAmount(data.transportAmount);
+  const totalCost = wholeAmount(
     data.totalCost ?? costAmount + transportAmount,
   );
-  const totalProfit = numberOrZero(data.totalProfit ?? salesAmount - totalCost);
+  const totalProfit = wholeAmount(data.totalProfit ?? salesAmount - totalCost);
+  const lateChargeEvents = Array.isArray(data.lateChargeEvents)
+    ? (data.lateChargeEvents as NonNullable<Invoice['lateChargeEvents']>).map((event) => ({
+      ...event,
+      baseAmount: wholeAmount(event.baseAmount),
+      amount: wholeAmount(event.amount)
+    }))
+    : [];
 
   return {
     id,
@@ -86,8 +91,8 @@ export const mapInvoiceDoc = (
     customerId: String(data.customerId || ""),
     customerName: String(data.customerName || ""),
     lateChargePolicy: data.lateChargePolicy as Invoice["lateChargePolicy"],
-    lateChargeEvents: (data.lateChargeEvents ?? []) as Invoice["lateChargeEvents"],
-    lateChargesTotal: numberOrZero(data.lateChargesTotal),
+    lateChargeEvents,
+    lateChargesTotal: wholeAmount(data.lateChargesTotal),
     nextLateChargeDate: data.nextLateChargeDate ? String(data.nextLateChargeDate) : null,
     deliveryRequired: data.deliveryRequired === true,
     deliveryDetails: data.deliveryDetails
@@ -125,7 +130,7 @@ export const mapInvoiceDoc = (
     salesAmount,
     costAmount,
     transportAmount,
-    totalSales: numberOrZero(data.totalSales ?? salesAmount),
+    totalSales: wholeAmount(data.totalSales ?? salesAmount),
     totalCost,
     totalProfit,
     salesStaffEmail: data.salesStaffEmail
@@ -140,11 +145,11 @@ export const mapInvoiceDoc = (
     customerBalanceBeforeInvoice:
       data.customerBalanceBeforeInvoice === undefined
         ? undefined
-        : Math.max(0, numberOrZero(data.customerBalanceBeforeInvoice)),
+        : Math.max(0, wholeAmount(data.customerBalanceBeforeInvoice)),
     customerBalanceAfterInvoice:
       data.customerBalanceAfterInvoice === undefined
         ? undefined
-        : Math.max(0, numberOrZero(data.customerBalanceAfterInvoice)),
+        : Math.max(0, wholeAmount(data.customerBalanceAfterInvoice)),
     notes: String(data.notes || ""),
     createdAt: String(data.createdAt || ""),
     updatedAt: data.updatedAt ? String(data.updatedAt) : undefined,
@@ -160,11 +165,11 @@ export const mapPaymentDoc = (
   id: string,
   data: Record<string, unknown>,
 ): Payment => {
-  const amount = numberOrZero(data.amount ?? data.amountReceived);
+  const amount = Math.max(0, wholeAmount(data.amount ?? data.amountReceived));
   const amountAppliedToInvoice =
     data.amountAppliedToInvoice === undefined
       ? amount
-      : numberOrZero(data.amountAppliedToInvoice);
+      : Math.max(0, wholeAmount(data.amountAppliedToInvoice));
   const paymentKind =
     data.paymentKind === "advance_application"
       ? "advance_application"
@@ -186,19 +191,19 @@ export const mapPaymentDoc = (
     advanceCreatedAmount:
       data.advanceCreatedAmount === undefined && paymentKind === "receipt"
         ? Math.max(0, amount - amountAppliedToInvoice)
-        : Math.max(0, numberOrZero(data.advanceCreatedAmount)),
-    advanceAppliedAmount: Math.max(0, numberOrZero(data.advanceAppliedAmount)),
+        : Math.max(0, wholeAmount(data.advanceCreatedAmount)),
+    advanceAppliedAmount: Math.max(0, wholeAmount(data.advanceAppliedAmount)),
     paymentKind,
-    amountUsedForOldBalance: numberOrZero(data.amountUsedForOldBalance),
-    oldBalanceBeforePayment: numberOrZero(data.oldBalanceBeforePayment),
-    oldBalanceAfterPayment: numberOrZero(data.oldBalanceAfterPayment),
+    amountUsedForOldBalance: wholeAmount(data.amountUsedForOldBalance),
+    oldBalanceBeforePayment: wholeAmount(data.oldBalanceBeforePayment),
+    oldBalanceAfterPayment: wholeAmount(data.oldBalanceAfterPayment),
     splitPaymentGroupId: data.splitPaymentGroupId
       ? String(data.splitPaymentGroupId)
       : undefined,
     splitPaymentTotalAmount:
       data.splitPaymentTotalAmount === undefined
         ? undefined
-        : numberOrZero(data.splitPaymentTotalAmount),
+        : wholeAmount(data.splitPaymentTotalAmount),
     splitPaymentPart:
       data.splitPaymentPart === undefined
         ? undefined
@@ -207,7 +212,7 @@ export const mapPaymentDoc = (
       data.splitPaymentCount === undefined
         ? undefined
         : numberOrZero(data.splitPaymentCount),
-    cashDiscount: numberOrZero(data.cashDiscount),
+    cashDiscount: Math.max(0, wholeAmount(data.cashDiscount)),
     mode: (data.mode as Payment["mode"]) || "Cash",
     notes: String(data.notes || ""),
     createdAt: String(data.createdAt || ""),
@@ -226,6 +231,6 @@ export const mapPaymentDoc = (
     cashSyncedAmount:
       data.cashSyncedAmount === undefined
         ? undefined
-        : Math.max(0, numberOrZero(data.cashSyncedAmount)),
+        : Math.max(0, wholeAmount(data.cashSyncedAmount)),
   };
 };

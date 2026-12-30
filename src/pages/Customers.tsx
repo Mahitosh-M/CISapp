@@ -384,7 +384,7 @@ const Customers = () => {
   };
 
   const handlePreviousOutstandingChange = (value: string) => {
-    const parsedValue = value.trim() === '' ? 0 : Number(value);
+    const parsedValue = value.trim() === '' ? 0 : Math.ceil(Number(value));
 
     setFormData((current) => ({
       ...current,
@@ -747,7 +747,7 @@ const Customers = () => {
                   style={inputStyle}
                   type="number"
                   min={0}
-                  step="0.01"
+                  step="1"
                   value={Number.isFinite(formData.previousOutstandingAmount) ? formData.previousOutstandingAmount : ''}
                   onChange={(event) => handlePreviousOutstandingChange(event.target.value)}
                 />

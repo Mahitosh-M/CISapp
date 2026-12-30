@@ -33,3 +33,13 @@ it('shows the invoice date in payment history',async()=>{
  expect(await screen.findByText('20-NOV')).toBeInTheDocument();
  expect(screen.queryByText('INV-123')).not.toBeInTheDocument();
 });
+
+it('rounds entered payment and discount fractions upward to whole rupees',async()=>{
+ render(<SharedCustomerModeContext.Provider value={{mode:'customer',enterMedical:()=>{},leaveMedical:()=>false}}><Payments/></SharedCustomerModeContext.Provider>);
+ const paymentAmount=await screen.findByLabelText('Payment Amount');
+ const cashDiscount=screen.getByLabelText('Cash Discount');
+ fireEvent.change(paymentAmount,{target:{value:'125.01'}});
+ fireEvent.change(cashDiscount,{target:{value:'2.1'}});
+ expect(paymentAmount).toHaveValue(126);
+ expect(cashDiscount).toHaveValue(3);
+});

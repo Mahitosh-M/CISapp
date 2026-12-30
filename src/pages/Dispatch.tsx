@@ -269,15 +269,16 @@ export default function Dispatch() {
                     <input
                       type="number"
                       min="0"
-                      step="0.01"
+                      step="1"
                       max={i.outstanding / 100}
                       value={allocations[i.id] || ""}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const entered = Number(e.target.value);
                         setAllocations({
                           ...allocations,
-                          [i.id]: e.target.value,
-                        })
-                      }
+                          [i.id]: e.target.value === '' ? '' : String(Number.isFinite(entered) ? Math.ceil(entered) : 0),
+                        });
+                      }}
                     />
                   </label>
                 )}
@@ -289,9 +290,12 @@ export default function Dispatch() {
               <input
                 type="number"
                 min="0"
-                step="0.01"
+              step="1"
                 value={discount}
-                onChange={(e) => setDiscount(e.target.value)}
+                onChange={(e) => {
+                  const entered = Number(e.target.value);
+                  setDiscount(e.target.value === '' ? '' : String(Number.isFinite(entered) ? Math.ceil(entered) : 0));
+                }}
               />
             </label>
           )}

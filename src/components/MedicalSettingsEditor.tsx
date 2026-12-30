@@ -8,7 +8,7 @@ export default function MedicalSettingsEditor({settings,onChange}:{settings:AppS
  const medical=getMedicalSettings(settings);
  const maximum=medical.maximumCombinedRewardPercentage!;
  useEffect(()=>{if(Number.isFinite(maximum)&&!Number.isInteger(maximum))onChange({...medical,maximumCombinedRewardPercentage:Math.round(maximum)});},[maximum,onChange]);
- const number=(label:string,value:number,change:(n:number)=>void,max?:number,step=1)=><label style={{display:'grid',gap:8}} key={label}>{label}<input style={input} aria-label={label} type="number" min={0} max={max} step={step} required value={Number.isNaN(value)?'':value} onChange={e=>change(e.target.value===''?NaN:Number(e.target.value))}/></label>;
+ const number=(label:string,value:number,change:(n:number)=>void,max?:number,step=1)=><label style={{display:'grid',gap:8}} key={label}>{label}<input style={input} aria-label={label} type="number" min={0} max={max} step={step} required value={Number.isNaN(value)?'':value} onChange={e=>{const entered=Number(e.target.value);change(e.target.value===''?NaN:(label==='Maximum Combined Reward Percentage'?Math.round(entered):(step<1?entered:Math.ceil(entered))));}}/></label>;
  function tier(group:'creditDays'|'giftPercentages'|'paymentBuffers',key:CustomerTier,n:number){onChange({...medical,[group]:{...medical[group],[key]:n}});}
  return <section aria-label="Medical customer policies">
  <h3>Combined invoice reward</h3>{number('Maximum Combined Reward Percentage',medical.maximumCombinedRewardPercentage!,n=>onChange({...medical,maximumCombinedRewardPercentage:Math.round(n)}),100)}

@@ -340,7 +340,9 @@ const Invoices = () => {
     }
 
     if (field === 'salesAmount' || field === 'costAmount' || field === 'transportAmount') {
-      setFormData((current) => recalculateTotals({ ...current, [field]: Number(value) || 0 }));
+      const enteredAmount = Number(value);
+      const wholeAmount = Number.isFinite(enteredAmount) ? Math.ceil(enteredAmount) : 0;
+      setFormData((current) => recalculateTotals({ ...current, [field]: wholeAmount }));
       return;
     }
 
@@ -888,8 +890,9 @@ const Invoices = () => {
               style={inputStyle}
               type="number"
               min="0"
+              step="1"
               value={sameDayPaymentAmount}
-              onChange={(event) => setSameDayPaymentAmount(Number(event.target.value) || 0)}
+              onChange={(event) => setSameDayPaymentAmount(Number.isFinite(Number(event.target.value)) ? Math.ceil(Number(event.target.value)) : 0)}
             />
           </label> : null}
 
@@ -899,8 +902,9 @@ const Invoices = () => {
               style={inputStyle}
               type="number"
               min="0"
+              step="1"
               value={sameDayCashDiscount}
-              onChange={(event) => setSameDayCashDiscount(Number(event.target.value) || 0)}
+              onChange={(event) => setSameDayCashDiscount(Number.isFinite(Number(event.target.value)) ? Math.ceil(Number(event.target.value)) : 0)}
             />
           </label> : null}
           <TroikaaCoins customerType={selectedInvoiceCustomer?.customerType} input={{customerId:formData.customerId,...(editingInvoiceId?{invoiceId:editingInvoiceId}:{}),salesAmount:formData.salesAmount,costAmount:formData.costAmount,transportAmount:formData.transportAmount,manualTroikaaCoins:formData.manualTroikaaCoins??0}} onChange={coins=>setFormData(current=>({...current,manualTroikaaCoins:coins}))}/>

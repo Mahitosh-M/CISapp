@@ -147,11 +147,14 @@ const Settings = () => {
     key: string,
     value: string
   ) => {
+    const entered = Number(value);
     setSettings((current) => ({
       ...current,
       [group]: {
         ...current[group],
-        [key]: Number(value) || 0
+        [key]: group === 'giftPercentages' || group === 'scoringWeights'
+          ? (Number.isFinite(entered) ? entered : 0)
+          : (Number.isFinite(entered) ? Math.ceil(entered) : 0)
       }
     }));
   };
@@ -182,7 +185,9 @@ const Settings = () => {
   const handleTopLevelSettingChange = (field: 'highOutstandingThreshold' | 'invoicePrefix' | 'financialYearReset' | 'defaultReportPeriod' | 'showCustomerTierToCustomer' | 'turnOnOrder' | 'medicalOrder' | 'headerOrder' | 'down' | 'customerDown', value: string | boolean) => {
     setSettings((current) => ({
       ...current,
-      [field]: field === 'highOutstandingThreshold' ? Number(value) || 0 : value
+      [field]: field === 'highOutstandingThreshold'
+        ? (Number.isFinite(Number(value)) ? Math.ceil(Number(value)) : 0)
+        : value
     }));
   };
 
@@ -212,7 +217,7 @@ const Settings = () => {
   const handleBusinessCostChange = (field: 'fixedMonthlyCosts', value: string) => {
     setSettings((current) => ({
       ...current,
-      [field]: Number(value) || 0
+      [field]: Number.isFinite(Number(value)) ? Math.ceil(Number(value)) : 0
     }));
   };
 
@@ -228,7 +233,7 @@ const Settings = () => {
         [tierKey]: {
           ...current.targetSettings[tierKey],
           // Empty target fields intentionally become NaN so validation blocks saving instead of silently storing zero.
-          [field]: value.trim() === '' ? Number.NaN : field === 'monthlyOrderTarget' ? Math.trunc(Number(value)) : Number(value)
+          [field]: value.trim() === '' ? Number.NaN : Math.ceil(Number(value))
         }
       }
     }));
@@ -261,7 +266,7 @@ const Settings = () => {
       ...current,
       overduePolicy: {
         ...current.overduePolicy,
-        [field]: Math.max(0, Number(value) || 0)
+        [field]: Math.max(0, field.includes('Percent') ? (Number(value) || 0) : Math.ceil(Number(value) || 0))
       }
     }));
   };
@@ -543,7 +548,7 @@ const Settings = () => {
               style={inputStyle}
               type="number"
               min="0"
-              step="0.01"
+              step="1"
               value={settings.fixedMonthlyCosts}
               onChange={(event) => handleBusinessCostChange('fixedMonthlyCosts', event.target.value)}
             />

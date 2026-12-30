@@ -702,14 +702,14 @@ const mapDueCustomerDoc = (id: string, data: Record<string, unknown>): DueCustom
   customerId: String(data.customerId || id),
   customerName: String(data.customerName || ''),
   overdueDays: Math.max(0, Math.round(numberOrZero(data.overdueDays))),
-  amount: Math.max(0, numberOrZero(data.amount)),
+  amount: Math.max(0, Math.ceil(numberOrZero(data.amount))),
   invoices: (Array.isArray(data.invoices) ? data.invoices : [])
     .filter((invoice): invoice is Record<string, unknown> => Boolean(invoice) && typeof invoice === 'object')
     .map((invoice) => ({
       invoiceId: String(invoice.invoiceId || ''),
       invoiceNumber: String(invoice.invoiceNumber || ''),
       overdueDays: Math.max(0, Math.round(numberOrZero(invoice.overdueDays))),
-      amount: Math.max(0, numberOrZero(invoice.amount))
+      amount: Math.max(0, Math.ceil(numberOrZero(invoice.amount)))
     })),
   updatedAt: String(data.updatedAt || '')
 });
@@ -723,8 +723,8 @@ const mapSettingsDoc = (id: string, data: Record<string, unknown>): AppSettings 
     creditDays: data.creditDays as AppSettings['creditDays'],
     paymentBuffers: data.paymentBuffers as AppSettings['paymentBuffers'],
     scoringWeights: data.scoringWeights as AppSettings['scoringWeights'],
-    highOutstandingThreshold: data.highOutstandingThreshold === undefined ? undefined : numberOrZero(data.highOutstandingThreshold),
-    fixedMonthlyCosts: data.fixedMonthlyCosts === undefined ? undefined : numberOrZero(data.fixedMonthlyCosts),
+    highOutstandingThreshold: data.highOutstandingThreshold === undefined ? undefined : Math.ceil(numberOrZero(data.highOutstandingThreshold)),
+    fixedMonthlyCosts: data.fixedMonthlyCosts === undefined ? undefined : Math.ceil(numberOrZero(data.fixedMonthlyCosts)),
     invoicePrefix: data.invoicePrefix ? String(data.invoicePrefix) : undefined,
     financialYearReset: data.financialYearReset as AppSettings['financialYearReset'],
     defaultReportPeriod: data.defaultReportPeriod as AppSettings['defaultReportPeriod'],

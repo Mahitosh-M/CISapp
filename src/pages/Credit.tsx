@@ -246,7 +246,7 @@ const Credit = () => {
             </div>
             <label>
               <span>Starter cap</span>
-              <input style={inputStyle} type="number" min="0" value={starterLimitCap} onChange={(event) => setStarterLimitCap(Number(event.target.value) || 0)} />
+              <input style={inputStyle} type="number" min="0" step="1" value={starterLimitCap} onChange={(event) => setStarterLimitCap(Number.isFinite(Number(event.target.value)) ? Math.ceil(Number(event.target.value)) : 0)} />
             </label>
             <button type="button" disabled={saving} onClick={handleSavePolicy} style={{ ...buttonStyle, background: '#D4AF37', color: '#11185A', alignSelf: 'end' }}>
               <Save size={16} /> Save
@@ -364,7 +364,7 @@ const Credit = () => {
             ) : (
               <form onSubmit={submitAction} style={{ display: 'grid', gap: 12, marginTop: 18 }}>
                 {['approve', 'manual_starter', 'override'].includes(dialog.action) ? (
-                  <label>Amount<input required style={inputStyle} type="number" min="0" step="0.01" value={actionAmount} onChange={(event) => setActionAmount(Number(event.target.value) || 0)} /></label>
+                  <label>Amount<input required style={inputStyle} type="number" min="0" step="1" value={actionAmount} onChange={(event) => setActionAmount(Number.isFinite(Number(event.target.value)) ? Math.ceil(Number(event.target.value)) : 0)} /></label>
                 ) : null}
                 {dialog.action === 'override' ? (
                   <label>Expiry date<input required style={inputStyle} type="date" min={getTodayDateString()} value={overrideExpiry} onChange={(event) => setOverrideExpiry(event.target.value)} /></label>
