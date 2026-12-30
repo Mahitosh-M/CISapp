@@ -486,6 +486,12 @@ const Payments = () => {
   };
 
   const handleEdit = (payment: Payment) => {
+    // Older payment records can contain fractional rupees. New payment writes
+    // require whole rupees, so put a rounded, editable value in the form and
+    // tell the operator what was adjusted instead of leaving the form blocked.
+    const editableAmount = Number.isSafeInteger(payment.amount)
+      ? payment.amount
+      : Math.max(0, Math.round(payment.amount));
     setEditingPaymentId(payment.id);
     setSelectedInvoiceIds([payment.invoiceId]);
     setFormData({
@@ -494,7 +500,7 @@ const Payments = () => {
       invoiceId: payment.invoiceId,
       invoiceNumber: payment.invoiceNumber,
       date: payment.date,
-      amount: payment.amount,
+      amount: editableAmount,
       amountAppliedToInvoice: payment.amountAppliedToInvoice,
       cashDiscount: payment.cashDiscount,
       mode: payment.mode,
@@ -505,6 +511,9 @@ const Payments = () => {
         affectsShopCash: payment.affectsShopCash ?? true
       } : {})
     });
+    setWarning(editableAmount === payment.amount
+      ? ''
+      : `This older payment had a fractional amount (${formatMoney(payment.amount)}). It was rounded to ${formatMoney(editableAmount)} for editing; verify the amount before saving.`);
     setMessage('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
